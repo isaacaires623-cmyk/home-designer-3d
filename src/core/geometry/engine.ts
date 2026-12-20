@@ -389,6 +389,7 @@ export function detectRooms(walls: Wall[], nodes: WallNode[]): DetectedRoom[] {
         if (!rooms.some((r) => r.id === canonicalId)) {
           rooms.push({
             id: canonicalId,
+            nodeIds: cycleNodeIds,
             polygon,
             areaM2,
             perimeterM,
@@ -401,6 +402,25 @@ export function detectRooms(walls: Wall[], nodes: WallNode[]): DetectedRoom[] {
   }
 
   return rooms;
+}
+
+/**
+ * Testa se um ponto 2D (em metros) está dentro de um polígono de cômodo (Ray Casting).
+ */
+export function pointInPolygon(point: Vec2, polygon: Vec2[]): boolean {
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const xi = polygon[i].x;
+    const zi = polygon[i].z;
+    const xj = polygon[j].x;
+    const zj = polygon[j].z;
+
+    const intersect =
+      zi > point.z !== zj > point.z &&
+      point.x < ((xj - xi) * (point.z - zi)) / (zj - zi + 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
 }
 
 /**

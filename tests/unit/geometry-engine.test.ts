@@ -4,11 +4,14 @@ import {
   checkFurnitureCollision,
   clampOpeningToWall,
   detectRooms,
+  pointInPolygon,
   resizeWallNodes,
   snapPoint,
   wallLength,
 } from "@/core/geometry/engine";
+import { FURNITURE_CATALOG } from "@/core/catalog/furniture";
 import { createContemporaryApartmentProject } from "@/core/project/templates";
+import { useProjectStore } from "@/store/useProjectStore";
 import type { Wall, WallNode, WallOpening } from "@/core/geometry/types";
 
 describe("Motor Geométrico em Metros (src/core/geometry/engine.ts)", () => {
@@ -72,18 +75,31 @@ describe("Motor Geométrico em Metros (src/core/geometry/engine.ts)", () => {
     expect(valid.valid).toBe(true);
   });
 
-  it("detecta automaticamente cômodos fechados e calcula área real em m² no Apartamento 78m²", () => {
+  it("detecta automaticamente cômodos fechados com nodeIds e calcula área real em m² no Apartamento 78m²", () => {
     const project = createContemporaryApartmentProject();
     const floor = project.floors[0];
     const rooms = detectRooms(floor.walls, floor.nodes);
 
     // 3 cômodos fechados: Social (6x7.8=46.8m²), Suíte (4x5=20m²), Banheiro (4x2.8=11.2m²) => total 78m²
     expect(rooms.length).toBe(3);
+    expect(rooms.every((r) => r.nodeIds.length >= 4)).toBe(true);
     const metrics = calculateFloorMetrics(floor);
     expect(metrics.totalFloorAreaM2).toBeCloseTo(78, 1);
     expect(metrics.netWallAreaM2).toBeLessThan(metrics.grossWallAreaM2);
     expect(metrics.doorCount).toBe(3);
     expect(metrics.windowCount).toBe(4);
+  });
+
+  it("valida pointInPolygon para seleção e arraste de cômodos", () => {
+    const square = [
+      { x: 0, z: 0 },
+      { x: 4, z: 0 },
+      { x: 4, z: 3 },
+      { x: 0, z: 3 },
+    ];
+    expect(pointInPolygon({ x: 2, z: 1.5 }, square)).toBe(true);
+    expect(pointInPolygon({ x: -0.5, z: 1.5 }, square)).toBe(false);
+    expect(pointInPolygon({ x: 4.5, z: 2 }, square)).toBe(false);
   });
 
   it("detecta colisão de móvel contra parede", () => {
@@ -132,5 +148,57 @@ describe("Motor Geométrico em Metros (src/core/geometry/engine.ts)", () => {
       []
     );
     expect(clear).toBe(false);
+  });
+
+  it("cria novos projetos, adiciona blocos de cômodos e move cômodo inteiro com móveis internos", () => {
+    expect(FURNITURE_CATALOG.length).toBeGreaterThanOrEqual(26);
+
+    const store = useProjectStore.getState();
+    store.createNewProject({
+      name: "Casa Teste 12x9",
+      mode: "custom_house",
+      widthM: 12,
+      depthM: 9,
+    });
+
+    let state = useProjectStore.getState();
+    expect(state.project.name).toBe("Casa Teste 12x9");
+    expect(state.savedProjects.some((p) => p.name === "Casa Teste 12x9")).toBe(true);
+
+    const firstFloor = state.project.floors[0];
+    const initialMetrics = calculateFloorMetrics(firstFloor);
+    expect(initialMetrics.totalFloorAreaM2).toBeCloseTo(108, 1);
+
+    // Adiciona um bloco de cômodo pronto (Quarto 4x3 = 12 m²)
+    state.addRoomBlock({
+      label: "Quarto Hóspedes",
+      widthM: 4,
+      depthM: 3,
+      floorMaterialId: "madeira-carvalho",
+    });
+
+    state = useProjectStore.getState();
+    expect(state.selected?.kind).toBe("room");
+    const roomId = state.selected?.id ?? "";
+    const floorAfterAdd = state.project.floors[0];
+    expect(floorAfterAdd.roomOverrides?.[roomId]?.label).toBe("Quarto Hóspedes");
+
+    const roomsBeforeMove = detectRooms(floorAfterAdd.walls, floorAfterAdd.nodes);
+    const addedRoom = roomsBeforeMove.find((r) => r.id === roomId);
+    expect(addedRoom).toBeDefined();
+    expect(addedRoom!.areaM2).toBeCloseTo(12, 1);
+
+    // Insere uma cadeira dentro do cômodo e move o cômodo inteiro (+1.5m em X, +0.5m em Z)
+    state.addFurnitureAt("cadeira-avulsa", addedRoom!.centroid);
+    const beforeFurniture = useProjectStore.getState().project.floors[0].furniture[0];
+    const startX = beforeFurniture.x;
+    const startZ = beforeFurniture.z;
+
+    useProjectStore.getState().moveRoom(roomId, 1.5, 0.5, true);
+
+    const afterFloor = useProjectStore.getState().project.floors[0];
+    const movedFurniture = afterFloor.furniture[0];
+    expect(movedFurniture.x).toBeCloseTo(startX + 1.5, 2);
+    expect(movedFurniture.z).toBeCloseTo(startZ + 0.5, 2);
   });
 });

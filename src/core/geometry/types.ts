@@ -102,6 +102,11 @@ export interface ReferenceCapture {
   dimensionsM: { width: number; depth: number; height: number };
 }
 
+export interface RoomOverride {
+  label?: string;
+  floorMaterialId?: string;
+}
+
 export interface Floor {
   id: string;
   name: string;
@@ -114,10 +119,12 @@ export interface Floor {
   openings: WallOpening[];
   pillars?: Pillar[];
   furniture: PlacedFurniture[];
+  roomOverrides?: Record<string, RoomOverride>;
 }
 
 export interface DetectedRoom {
   id: string;
+  nodeIds: string[];
   polygon: Vec2[];
   areaM2: number;
   perimeterM: number;
@@ -171,5 +178,6 @@ export type SelectedEntity =
   | { kind: "opening"; id: string }
   | { kind: "pillar"; id: string }
   | { kind: "furniture"; id: string }
+  | { kind: "room"; id: string }
   | { kind: "node"; id: string }
   | null;

@@ -10,10 +10,7 @@ const nextConfig: NextConfig = {
         basePath,
         trailingSlash: true,
       }
-    : {
-        cacheComponents: true,
-        partialPrefetching: true,
-      }),
+    : {}),
   env: {
     NEXT_PUBLIC_BASE_PATH: basePath,
   },

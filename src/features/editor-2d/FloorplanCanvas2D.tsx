@@ -9,6 +9,7 @@ import {
   distance2D,
   findNearestWall,
   getWallEndpoints,
+  pointInPolygon,
   snapPoint,
   wallAngle,
   wallCorners2D,
@@ -41,6 +42,7 @@ export function FloorplanCanvas2D() {
   const setSelected = useProjectStore((s) => s.setSelected);
   const addWallSegment = useProjectStore((s) => s.addWallSegment);
   const moveNode = useProjectStore((s) => s.moveNode);
+  const moveRoom = useProjectStore((s) => s.moveRoom);
   const addOpeningOnWall = useProjectStore((s) => s.addOpeningOnWall);
   const addPillarAt = useProjectStore((s) => s.addPillarAt);
   const addFurnitureAt = useProjectStore((s) => s.addFurnitureAt);
@@ -96,6 +98,7 @@ export function FloorplanCanvas2D() {
   const dragEntityRef = useRef<
     | { kind: "node"; id: string; moved: boolean }
     | { kind: "furniture"; id: string; dx: number; dz: number; moved: boolean }
+    | { kind: "room"; id: string; lastX: number; lastZ: number; moved: boolean }
     | null
   >(null);
 
@@ -209,9 +212,13 @@ export function FloorplanCanvas2D() {
     );
     ctx.restore();
 
-    // 3. Cômodos detectados + Área real em m²
+    // 3. Cômodos detectados + Área real em m² (clicáveis e arrastáveis)
     for (const room of rooms) {
       if (room.polygon.length < 3) continue;
+      const isSelectedRoom = selected?.kind === "room" && selected.id === room.id;
+      const overrideLabel = floor.roomOverrides?.[room.id]?.label?.trim();
+      const displayLabel = overrideLabel || room.label;
+
       ctx.beginPath();
       room.polygon.forEach((p, idx) => {
         const { sx, sy } = worldToScreen(p);
@@ -219,18 +226,35 @@ export function FloorplanCanvas2D() {
         else ctx.lineTo(sx, sy);
       });
       ctx.closePath();
-      ctx.fillStyle = "rgba(221, 225, 230, 0.075)";
+      ctx.fillStyle = isSelectedRoom
+        ? "rgba(255, 117, 24, 0.16)"
+        : "rgba(221, 225, 230, 0.075)";
       ctx.fill();
+
+      if (isSelectedRoom) {
+        ctx.save();
+        ctx.strokeStyle = "#FF7518";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 4]);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       const c = worldToScreen(room.centroid);
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillStyle = "#DDE1E6";
+      ctx.fillStyle = isSelectedRoom ? "#FFFFFF" : "#DDE1E6";
       ctx.font = "600 12px var(--font-space-grotesk), sans-serif";
-      ctx.fillText(room.label.toUpperCase(), c.sx, c.sy - 8);
+      ctx.fillText(displayLabel.toUpperCase(), c.sx, c.sy - 8);
       ctx.fillStyle = "#FF7518";
       ctx.font = "500 11px var(--font-jetbrains-mono), monospace";
       ctx.fillText(`${room.areaM2.toFixed(2).replace(".", ",")} m²`, c.sx, c.sy + 9);
+
+      if (isSelectedRoom) {
+        ctx.fillStyle = "rgba(255, 117, 24, 0.9)";
+        ctx.font = "500 9.5px var(--font-inter), sans-serif";
+        ctx.fillText("Arraste para mover o cômodo", c.sx, c.sy + 24);
+      }
     }
 
     // 4. Mobília 2D em escala métrica real
@@ -687,6 +711,21 @@ export function FloorplanCanvas2D() {
       return;
     }
 
+    // Checar cômodo fechado (permite clicar no ambiente e arrastar o cômodo inteiro)
+    const hitRoom = rooms.find((r) => pointInPolygon(world, r.polygon));
+    if (hitRoom) {
+      setSelected({ kind: "room", id: hitRoom.id });
+      dragEntityRef.current = {
+        kind: "room",
+        id: hitRoom.id,
+        lastX: world.x,
+        lastZ: world.z,
+        moved: false,
+      };
+      canvasRef.current?.setPointerCapture(e.pointerId);
+      return;
+    }
+
     // Fundo livre -> desseleciona e permite arrastar a planta (pan)
     setSelected(null);
     panRef.current = {
@@ -744,6 +783,18 @@ export function FloorplanCanvas2D() {
           }
         : targetPos;
       moveFurniture(dragEntityRef.current.id, snappedPos, false);
+    } else if (dragEntityRef.current?.kind === "room") {
+      const step = enableGridSnap ? gridStep : 0.05;
+      const rawDx = world.x - dragEntityRef.current.lastX;
+      const rawDz = world.z - dragEntityRef.current.lastZ;
+      const dx = Math.trunc(rawDx / step) * step;
+      const dz = Math.trunc(rawDz / step) * step;
+      if (Math.abs(dx) >= 0.001 || Math.abs(dz) >= 0.001) {
+        dragEntityRef.current.moved = true;
+        dragEntityRef.current.lastX += dx;
+        dragEntityRef.current.lastZ += dz;
+        moveRoom(dragEntityRef.current.id, dx, dz, false);
+      }
     }
   };
 
