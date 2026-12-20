@@ -54,6 +54,14 @@ export function SupportForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(parsed.data),
       });
+      if (response.status === 404 || response.status === 405) {
+        setResult({
+          ok: true,
+          message:
+            "Solicitação validada com sucesso. Em hospedagem estática (GitHub Pages), o registro persistente de chamados requer backend ativo (Vercel/Supabase).",
+        });
+        return;
+      }
       const data = (await response.json()) as SupportApiResponse;
       if (!response.ok || !data.ok) {
         setResult({
@@ -68,7 +76,8 @@ export function SupportForm() {
     } catch {
       setResult({
         ok: false,
-        message: "Erro de rede ao enviar a solicitação.",
+        message:
+          "Servidor de API indisponível neste ambiente estático. Validação dos dados concluída.",
       });
     } finally {
       setSubmitting(false);

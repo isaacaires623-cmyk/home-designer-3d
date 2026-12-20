@@ -4,6 +4,7 @@ import { useState } from "react";
 import Image from "next/image";
 import { Check, Layers, Box, ScanLine, FileSpreadsheet } from "lucide-react";
 import { runViewTransition } from "@/lib/view-transition";
+import { assetPath } from "@/lib/asset-path";
 
 type PillarKey = "planta" | "visualizacao" | "captura_ia" | "orcamento";
 
@@ -328,7 +329,7 @@ export function WorkflowTabs() {
           {active.visualType === "foto_interiores" && (
             <div className="relative h-full w-full min-h-[340px]">
               <Image
-                src="/assets/showcase-kitchen-gourmet.jpg"
+                src={assetPath("/assets/showcase-kitchen-gourmet.jpg")}
                 alt="Exemplo de cozinha integrada com área gourmet utilizando acabamento grafite e quartzito prata"
                 fill
                 sizes="(max-width: 1024px) 100vw, 50vw"
@@ -345,7 +346,7 @@ export function WorkflowTabs() {
           {active.visualType === "foto_fachada" && (
             <div className="relative h-full w-full min-h-[340px]">
               <Image
-                src="/assets/showcase-facade-pool.jpg"
+                src={assetPath("/assets/showcase-facade-pool.jpg")}
                 alt="Fachada contemporânea em balanço com estudo luminotécnico noturno e piscina"
                 fill
                 sizes="(max-width: 1024px) 100vw, 50vw"

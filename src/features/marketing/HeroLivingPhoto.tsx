@@ -5,6 +5,7 @@ import Image from "next/image";
 import { ArrowRight, Pause, Play, Sun, Sunset } from "lucide-react";
 import { LinkButton } from "@/components/ui/Button";
 import { runViewTransition } from "@/lib/view-transition";
+import { assetPath } from "@/lib/asset-path";
 
 type AtmosphereMode = "crepusculo" | "solar";
 
@@ -107,7 +108,7 @@ export function HeroLivingPhoto() {
           }`}
         >
           <Image
-            src="/assets/hero-architecture-twilight.jpg"
+            src={assetPath("/assets/hero-architecture-twilight.jpg")}
             alt="Residência contemporânea projetada com concreto grafite, grandes panos de vidro iluminados e piscina de borda infinita"
             fill
             priority

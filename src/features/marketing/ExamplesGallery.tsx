@@ -7,6 +7,7 @@ import { PROJECT_EXAMPLES, type ProjectExample } from "@/lib/site-data";
 import { Badge } from "@/components/ui/Badge";
 import { Button, LinkButton } from "@/components/ui/Button";
 import { runViewTransition } from "@/lib/view-transition";
+import { assetPath } from "@/lib/asset-path";
 
 type FilterCategory = "todos" | ProjectExample["categoria"];
 
@@ -87,7 +88,7 @@ export function ExamplesGallery({ showFilters = true }: ExamplesGalleryProps) {
           >
             <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#16191F]">
               <Image
-                src={project.imagem}
+                src={assetPath(project.imagem)}
                 alt={project.imagemAlt}
                 fill
                 sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
@@ -169,7 +170,7 @@ export function ExamplesGallery({ showFilters = true }: ExamplesGalleryProps) {
           >
             <div className="relative aspect-[16/8] w-full bg-[#16191F]">
               <Image
-                src={selected.imagem}
+                src={assetPath(selected.imagem)}
                 alt={selected.imagemAlt}
                 fill
                 sizes="(max-width: 1024px) 100vw, 896px"

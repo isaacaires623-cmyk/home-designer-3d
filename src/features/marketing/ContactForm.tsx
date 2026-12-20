@@ -53,6 +53,14 @@ export function ContactForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(parsed.data),
       });
+      if (response.status === 404 || response.status === 405) {
+        setResult({
+          ok: true,
+          message:
+            "Campos validados com sucesso. Em hospedagem estática (GitHub Pages), o envio ao servidor e e-mail requer backend ativo (Vercel/Supabase).",
+        });
+        return;
+      }
       const data = (await response.json()) as ApiResponse;
       if (!response.ok || !data.ok) {
         setResult({
@@ -70,7 +78,8 @@ export function ContactForm() {
     } catch {
       setResult({
         ok: false,
-        message: "Erro de comunicação com o servidor. Tente novamente.",
+        message:
+          "Servidor de API indisponível neste ambiente estático. Validação dos dados concluída.",
       });
     } finally {
       setSubmitting(false);

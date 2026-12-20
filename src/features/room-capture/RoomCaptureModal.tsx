@@ -4,9 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { X, Camera, Upload, Plus, Trash2, CheckCircle2, AlertTriangle } from "lucide-react";
 import { useProjectStore } from "@/store/useProjectStore";
 import type { MeasurementSource } from "@/core/geometry/types";
-import type {
-  CalibratedOpeningSpec,
-  WallSide,
+import {
+  buildEditableRoomFromCalibration,
+  type CalibratedOpeningSpec,
+  type WallSide,
 } from "@/core/reconstruction/solver";
 
 interface RoomCaptureModalProps {
@@ -161,34 +162,28 @@ export function RoomCaptureModal({ open, onClose }: RoomCaptureModalProps) {
   const handleReconstruct = async () => {
     setLoading(true);
     setFeedback(null);
-    try {
-      const res = await fetch("/api/room-reconstruct", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          roomLabel,
-          widthM,
-          depthM,
-          ceilingHeightM,
-          wallThicknessM,
-          measurementSource,
-          wallMaterialId: "tinta-neva",
-          floorMaterialId: "porcelanato-prata",
-          photoCount: photos.length,
-          openings,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        setFeedback(data.message || "Falha ao reconstruir o ambiente.");
-        return;
-      }
 
+    const calibrationPayload = {
+      roomLabel,
+      widthM,
+      depthM,
+      ceilingHeightM,
+      wallThicknessM,
+      measurementSource,
+      wallMaterialId: "tinta-neva",
+      floorMaterialId: "porcelanato-prata",
+      openings,
+    };
+
+    const commitGeometry = (
+      geometry: ReturnType<typeof buildEditableRoomFromCalibration>,
+      note: string
+    ) => {
       applyReconstructedRoom({
         roomLabel,
-        nodes: data.geometry.nodes,
-        walls: data.geometry.walls,
-        openings: data.geometry.openings,
+        nodes: geometry.nodes,
+        walls: geometry.walls,
+        openings: geometry.openings,
         floorMaterialId: "porcelanato-prata",
         ceilingHeight: ceilingHeightM,
         capture: photos[0]
@@ -206,10 +201,38 @@ export function RoomCaptureModal({ open, onClose }: RoomCaptureModalProps) {
             }
           : undefined,
       });
-      setFeedback(data.providerNote);
+      setFeedback(note);
       onClose();
+    };
+
+    try {
+      const res = await fetch("/api/room-reconstruct", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...calibrationPayload,
+          photoCount: photos.length,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.ok && data.geometry) {
+          commitGeometry(data.geometry, data.providerNote);
+          return;
+        }
+      }
+      // Fallback transparente em hospedagem estática (GitHub Pages)
+      const localGeo = buildEditableRoomFromCalibration(calibrationPayload);
+      commitGeometry(
+        localGeo,
+        "Solver Geométrico Calibrado executado localmente (hospedagem estática GitHub Pages)."
+      );
     } catch {
-      setFeedback("Erro de rede ao executar a reconstrução do ambiente.");
+      const localGeo = buildEditableRoomFromCalibration(calibrationPayload);
+      commitGeometry(
+        localGeo,
+        "Solver Geométrico Calibrado executado localmente (hospedagem estática GitHub Pages)."
+      );
     } finally {
       setLoading(false);
     }

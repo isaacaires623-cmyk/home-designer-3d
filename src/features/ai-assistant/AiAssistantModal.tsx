@@ -4,7 +4,11 @@ import { useState, type FormEvent } from "react";
 import { X, Sparkles, ShieldCheck, Check, Ban, Send } from "lucide-react";
 import { useProjectStore } from "@/store/useProjectStore";
 import { calculateFloorMetrics, detectRooms } from "@/core/geometry/engine";
-import type { AiPlanResponse } from "@/core/ai-ops/schema";
+import {
+  buildLocalArchitecturalPlan,
+  type AiPlanResponse,
+  type FloorContextSummary,
+} from "@/core/ai-ops/schema";
 
 interface AiAssistantModalProps {
   open: boolean;
@@ -42,38 +46,50 @@ export function AiAssistantModal({ open, onClose }: AiAssistantModalProps) {
     setError(null);
     setPlan(null);
 
-    try {
-      const metrics = calculateFloorMetrics(floor);
-      const rooms = detectRooms(floor.walls, floor.nodes);
+    const metrics = calculateFloorMetrics(floor);
+    const rooms = detectRooms(floor.walls, floor.nodes);
+    const context: FloorContextSummary = {
+      projectName: project.name,
+      totalAreaM2: metrics.totalFloorAreaM2,
+      rooms: rooms.map((r) => ({
+        label: r.label,
+        areaM2: r.areaM2,
+        centroid: r.centroid,
+      })),
+      existingFurnitureCount: floor.furniture.length,
+      floorMaterialId: floor.floorMaterialId,
+      sunHour: project.sunHour,
+    };
 
+    try {
       const res = await fetch("/api/ai-assistant", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          prompt: clean,
-          context: {
-            projectName: project.name,
-            totalAreaM2: metrics.totalFloorAreaM2,
-            rooms: rooms.map((r) => ({
-              label: r.label,
-              areaM2: r.areaM2,
-              centroid: r.centroid,
-            })),
-            existingFurnitureCount: floor.furniture.length,
-            floorMaterialId: floor.floorMaterialId,
-            sunHour: project.sunHour,
-          },
-        }),
+        body: JSON.stringify({ prompt: clean, context }),
       });
 
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        setError(data.message || "Não foi possível gerar o plano de alterações.");
-      } else {
-        setPlan(data.plan as AiPlanResponse);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.ok && data.plan) {
+          setPlan(data.plan as AiPlanResponse);
+          return;
+        }
       }
+
+      // Fallback transparente em hospedagem estática (GitHub Pages)
+      const staticPlan = buildLocalArchitecturalPlan(clean, context);
+      setPlan({
+        ...staticPlan,
+        providerNote:
+          "Motor Estruturado Local no navegador (hospedagem estática GitHub Pages — API externa de LLM requer servidor).",
+      });
     } catch {
-      setError("Erro de rede ao consultar o assistente do projeto.");
+      const staticPlan = buildLocalArchitecturalPlan(clean, context);
+      setPlan({
+        ...staticPlan,
+        providerNote:
+          "Motor Estruturado Local no navegador (hospedagem estática GitHub Pages — API externa de LLM requer servidor).",
+      });
     } finally {
       setLoading(false);
     }

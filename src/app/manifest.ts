@@ -1,6 +1,8 @@
 import type { MetadataRoute } from "next";
 import { SITE_META } from "@/lib/site-data";
 
+export const dynamic = "force-static";
+
 export default function manifest(): MetadataRoute.Manifest {
   return {
     name: SITE_META.nome,

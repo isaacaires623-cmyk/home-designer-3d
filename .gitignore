@@ -42,3 +42,6 @@ next-env.d.ts
 
 # Local Etapa 1 runtime data staging
 .data/
+
+# Static export output
+out/
