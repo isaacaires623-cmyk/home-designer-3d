@@ -1,26 +1,143 @@
 @import "tailwindcss";
-
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@import "../styles/tokens.css";
+@import "../styles/view-transitions.css";
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-grafite: var(--hd-grafite);
+  --color-grafite-profundo: var(--hd-grafite-profundo);
+  --color-grafite-elevado: var(--hd-grafite-elevado);
+  --color-grafite-borda: var(--hd-grafite-borda);
+  --color-prata: var(--hd-prata);
+  --color-prata-claro: var(--hd-prata-claro);
+  --color-prata-suave: var(--hd-prata-suave);
+  --color-prata-borda: var(--hd-prata-borda);
+  --color-laranja: var(--hd-laranja);
+  --color-laranja-hover: var(--hd-laranja-hover);
+  --color-laranja-ativo: var(--hd-laranja-ativo);
+  --font-display: var(--font-space-grotesk);
+  --font-sans: var(--font-inter);
+  --font-mono: var(--font-jetbrains-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+/* Smooth Scroll Lenis Base */
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+
+.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+
+.lenis.lenis-smooth [data-lenis-prevent] {
+  overscroll-behavior: contain;
+}
+
+.lenis.lenis-stopped {
+  overflow: hidden;
+}
+
+html {
+  background-color: var(--hd-grafite);
+  color: var(--hd-prata);
+  font-family: var(--font-inter), system-ui, -apple-system, sans-serif;
+  text-rendering: optimizeLegibility;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--hd-grafite);
+  color: var(--hd-prata);
+  overflow-x: hidden;
+}
+
+::selection {
+  background-color: var(--hd-laranja);
+  color: var(--hd-grafite-profundo);
+}
+
+/* Foco acessível com Laranja Incandescente */
+:focus-visible {
+  outline: 2px solid var(--hd-laranja);
+  outline-offset: 2px;
+}
+
+/* ==========================================================================
+   FOTO VIVA NO TOPO (HERO LIVING PHOTO)
+   Movimento orgânico contínuo de câmera arquitetônica + pulso sutil de luz.
+   ========================================================================== */
+
+@keyframes hd-living-kenburns {
+  0% {
+    transform: scale(1.04) translate3d(0%, 0%, 0);
+  }
+  33% {
+    transform: scale(1.095) translate3d(-1.4%, -0.8%, 0);
+  }
+  66% {
+    transform: scale(1.075) translate3d(1.1%, -0.4%, 0);
+  }
+  100% {
+    transform: scale(1.04) translate3d(0%, 0%, 0);
+  }
+}
+
+@keyframes hd-living-ambient-glow {
+  0%,
+  100% {
+    opacity: 0.24;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.42;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes hd-water-shimmer {
+  0%,
+  100% {
+    opacity: 0.14;
+    transform: translateX(-1%);
+  }
+  50% {
+    opacity: 0.28;
+    transform: translateX(1.2%);
+  }
+}
+
+.hd-living-photo-motion {
+  animation: hd-living-kenburns 28s ease-in-out infinite;
+  will-change: transform;
+}
+
+.hd-living-photo-paused {
+  animation-play-state: paused !important;
+}
+
+.hd-living-glow {
+  animation: hd-living-ambient-glow 9s ease-in-out infinite;
+  will-change: opacity, transform;
+}
+
+.hd-living-water {
+  animation: hd-water-shimmer 11s ease-in-out infinite;
+  will-change: opacity, transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hd-living-photo-motion,
+  .hd-living-glow,
+  .hd-living-water {
+    animation: none !important;
+    transform: none !important;
+  }
+}
+
+/* Textura sutil de granulação arquitetônica sobre superfícies escuras */
+.hd-surface-grain {
+  background-image: radial-gradient(
+    rgba(221, 225, 230, 0.035) 1px,
+    transparent 0
+  );
+  background-size: 24px 24px;
 }

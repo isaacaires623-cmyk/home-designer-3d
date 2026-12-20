@@ -1,0 +1,94 @@
+/* ==========================================================================
+   HOME DESIGNER 3D — VIEW TRANSITIONS API
+   Transições nativas coordenadas entre rotas e estados interativos.
+   ========================================================================== */
+
+@view-transition {
+  navigation: auto;
+}
+
+::view-transition {
+  pointer-events: none;
+}
+
+/* Mantém a barra superior fixa durante a transição de página */
+.vt-site-header {
+  view-transition-name: hd-site-header;
+}
+
+.vt-main-content {
+  view-transition-name: hd-main-content;
+}
+
+.vt-page-title {
+  view-transition-name: hd-page-title;
+}
+
+::view-transition-old(hd-main-content) {
+  animation: hd-vt-out 240ms var(--hd-ease-architectural) both;
+}
+
+::view-transition-new(hd-main-content) {
+  animation: hd-vt-in 380ms var(--hd-ease-architectural) both;
+}
+
+::view-transition-old(root) {
+  animation: hd-vt-fade-out 200ms ease-out both;
+}
+
+::view-transition-new(root) {
+  animation: hd-vt-fade-in 320ms ease-out both;
+}
+
+::view-transition-group(hd-site-header) {
+  animation: none;
+  z-index: 100;
+}
+
+@keyframes hd-vt-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+
+@keyframes hd-vt-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes hd-vt-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes hd-vt-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
