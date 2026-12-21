@@ -488,6 +488,12 @@ export function checkFurnitureCollision(
 
   for (const other of allFurniture) {
     if (other.id === target.id) continue;
+    // Itens empilhados em alturas diferentes (ex.: TV ou vaso sobre rack/mesa) não colidem
+    const targetTop = target.y + target.height;
+    const otherTop = other.y + other.height;
+    if (target.y >= otherTop - 0.05 || other.y >= targetTop - 0.05) {
+      continue;
+    }
     const otherRadius = Math.min(other.width, other.depth) * 0.42;
     const dist = Math.hypot(other.x - target.x, other.z - target.z);
     if (dist < radius + otherRadius - 0.05) {
@@ -496,6 +502,257 @@ export function checkFurnitureCollision(
   }
 
   return false;
+}
+
+const SUPPORT_SURFACE_IDS = new Set([
+  "rack-tv",
+  "mesa-centro",
+  "ilha-cozinha",
+  "armario-planejado",
+  "pia-cozinha",
+  "mesa-jantar",
+  "criado-mudo",
+  "bancada-banheiro",
+  "mesa-escritorio",
+  "churrasqueira-gourmet",
+  "mesa-externa",
+  "estante-livros",
+]);
+
+/**
+ * Calcula a elevação automática (Y) quando um objeto menor é colocado sobre
+ * uma superfície de apoio (mesa, rack, bancada, criado-mudo, armário).
+ */
+export function computeSupportElevation(
+  pos: Vec2,
+  width: number,
+  depth: number,
+  catalogId: string,
+  allFurniture: PlacedFurniture[],
+  ignoreId?: string
+): { y: number; supporterName?: string } {
+  // Móveis grandes de piso ou tapetes nunca sobem em outros móveis
+  if (SUPPORT_SURFACE_IDS.has(catalogId) || width * depth > 1.35) {
+    return { y: 0 };
+  }
+
+  let bestY = 0;
+  let supporterName: string | undefined;
+
+  for (const other of allFurniture) {
+    if (other.id === ignoreId) continue;
+    if (!SUPPORT_SURFACE_IDS.has(other.catalogId)) continue;
+    // Verifica se o ponto central está dentro da área do tampo (rotacionada)
+    const cos = Math.cos(other.rotationY);
+    const sin = Math.sin(other.rotationY);
+    const dx = pos.x - other.x;
+    const dz = pos.z - other.z;
+    const lx = dx * cos - dz * sin;
+    const lz = dx * sin + dz * cos;
+    if (
+      Math.abs(lx) <= other.width / 2 + 0.05 &&
+      Math.abs(lz) <= other.depth / 2 + 0.05
+    ) {
+      // Para rack-tv (height 1.35 inclui painel), a altura do tampo é ~0.50m;
+      // para criado-mudo (0.88 inclui abajur), tampo ~0.55m; demais, topo real
+      const surfaceTop =
+        other.catalogId === "rack-tv"
+          ? other.y + 0.5
+          : other.catalogId === "criado-mudo"
+          ? other.y + 0.55
+          : other.y + other.height;
+      if (surfaceTop > bestY) {
+        bestY = roundMeters(surfaceTop, 2);
+        supporterName = other.name;
+      }
+    }
+  }
+
+  return { y: bestY, supporterName };
+}
+
+export interface SmartGuideLine {
+  x1: number;
+  z1: number;
+  x2: number;
+  z2: number;
+  label?: string;
+  kind: "align" | "distance";
+}
+
+/**
+ * Calcula guias magnéticas de alinhamento com outros móveis e cotas de distância
+ * até as paredes mais próximas nos 4 sentidos (Norte, Sul, Leste, Oeste).
+ */
+export function computeSmartGuidesAndDistances(
+  pos: Vec2,
+  width: number,
+  depth: number,
+  furnitureId: string,
+  allFurniture: PlacedFurniture[],
+  walls: Wall[],
+  nodes: WallNode[],
+  snapTolerance = 0.14
+): { snappedPos: Vec2; guides: SmartGuideLine[] } {
+  let sx = pos.x;
+  let sz = pos.z;
+  const guides: SmartGuideLine[] = [];
+
+  // 1. Alinhamento com centros de outros móveis (Smart Guides estilo Figma/Floorplanner)
+  let snappedX = false;
+  let snappedZ = false;
+  for (const other of allFurniture) {
+    if (other.id === furnitureId) continue;
+    if (!snappedX && Math.abs(other.x - sx) <= snapTolerance) {
+      sx = other.x;
+      snappedX = true;
+      guides.push({ x1: sx, z1: other.z, x2: sx, z2: sz, kind: "align" });
+    }
+    if (!snappedZ && Math.abs(other.z - sz) <= snapTolerance) {
+      sz = other.z;
+      snappedZ = true;
+      guides.push({ x1: other.x, z1: sz, x2: sx, z2: sz, kind: "align" });
+    }
+  }
+
+  // 2. Distância ortogonal até paredes mais próximas (esquerda, direita, cima, baixo)
+  let bestLeft: { dist: number; wallX: number } | null = null;
+  let bestRight: { dist: number; wallX: number } | null = null;
+  let bestTop: { dist: number; wallZ: number } | null = null;
+  let bestBottom: { dist: number; wallZ: number } | null = null;
+
+  for (const wall of walls) {
+    const pts = getWallEndpoints(wall, nodes);
+    if (!pts) continue;
+    const minX = Math.min(pts.start.x, pts.end.x);
+    const maxX = Math.max(pts.start.x, pts.end.x);
+    const minZ = Math.min(pts.start.z, pts.end.z);
+    const maxZ = Math.max(pts.start.z, pts.end.z);
+
+    // Parede vertical (ou inclinada cobrindo a faixa Z do móvel)
+    if (sz >= minZ - 0.3 && sz <= maxZ + 0.3) {
+      const wx = (pts.start.x + pts.end.x) / 2;
+      if (wx < sx - width / 2) {
+        const d = sx - width / 2 - (wx + wall.thickness / 2);
+        if (d >= 0.02 && (!bestLeft || d < bestLeft.dist)) {
+          bestLeft = { dist: d, wallX: wx + wall.thickness / 2 };
+        }
+      } else if (wx > sx + width / 2) {
+        const d = wx - wall.thickness / 2 - (sx + width / 2);
+        if (d >= 0.02 && (!bestRight || d < bestRight.dist)) {
+          bestRight = { dist: d, wallX: wx - wall.thickness / 2 };
+        }
+      }
+    }
+
+    // Parede horizontal cobrindo a faixa X do móvel
+    if (sx >= minX - 0.3 && sx <= maxX + 0.3) {
+      const wz = (pts.start.z + pts.end.z) / 2;
+      if (wz < sz - depth / 2) {
+        const d = sz - depth / 2 - (wz + wall.thickness / 2);
+        if (d >= 0.02 && (!bestTop || d < bestTop.dist)) {
+          bestTop = { dist: d, wallZ: wz + wall.thickness / 2 };
+        }
+      } else if (wz > sz + depth / 2) {
+        const d = wz - wall.thickness / 2 - (sz + depth / 2);
+        if (d >= 0.02 && (!bestBottom || d < bestBottom.dist)) {
+          bestBottom = { dist: d, wallZ: wz - wall.thickness / 2 };
+        }
+      }
+    }
+  }
+
+  if (bestLeft && bestLeft.dist < 8) {
+    guides.push({
+      x1: bestLeft.wallX,
+      z1: sz,
+      x2: sx - width / 2,
+      z2: sz,
+      label: `${bestLeft.dist.toFixed(2).replace(".", ",")} m`,
+      kind: "distance",
+    });
+  }
+  if (bestRight && bestRight.dist < 8) {
+    guides.push({
+      x1: sx + width / 2,
+      z1: sz,
+      x2: bestRight.wallX,
+      z2: sz,
+      label: `${bestRight.dist.toFixed(2).replace(".", ",")} m`,
+      kind: "distance",
+    });
+  }
+  if (bestTop && bestTop.dist < 8) {
+    guides.push({
+      x1: sx,
+      z1: bestTop.wallZ,
+      x2: sx,
+      z2: sz - depth / 2,
+      label: `${bestTop.dist.toFixed(2).replace(".", ",")} m`,
+      kind: "distance",
+    });
+  }
+  if (bestBottom && bestBottom.dist < 8) {
+    guides.push({
+      x1: sx,
+      z1: sz + depth / 2,
+      x2: sx,
+      z2: bestBottom.wallZ,
+      label: `${bestBottom.dist.toFixed(2).replace(".", ",")} m`,
+      kind: "distance",
+    });
+  }
+
+  return {
+    snappedPos: { x: roundMeters(sx), z: roundMeters(sz) },
+    guides,
+  };
+}
+
+/**
+ * Calcula encaixe magnético (snap) ao aproximar um cômodo de outros nós/paredes.
+ */
+export function computeRoomSnapDelta(
+  roomNodeIds: string[],
+  nodes: WallNode[],
+  candidateDx: number,
+  candidateDz: number,
+  snapRadius = 0.22
+): { dx: number; dz: number; snapped: boolean } {
+  const movingSet = new Set(roomNodeIds);
+  const movingNodes = nodes.filter((n) => movingSet.has(n.id));
+  const otherNodes = nodes.filter((n) => !movingSet.has(n.id));
+
+  let bestDx = candidateDx;
+  let bestDz = candidateDz;
+  let bestDistX = snapRadius;
+  let bestDistZ = snapRadius;
+  let snapped = false;
+
+  for (const mn of movingNodes) {
+    const mx = mn.x + candidateDx;
+    const mz = mn.z + candidateDz;
+    for (const on of otherNodes) {
+      const diffX = on.x - mx;
+      if (Math.abs(diffX) < bestDistX) {
+        bestDistX = Math.abs(diffX);
+        bestDx = candidateDx + diffX;
+        snapped = true;
+      }
+      const diffZ = on.z - mz;
+      if (Math.abs(diffZ) < bestDistZ) {
+        bestDistZ = Math.abs(diffZ);
+        bestDz = candidateDz + diffZ;
+        snapped = true;
+      }
+    }
+  }
+
+  return {
+    dx: roundMeters(bestDx, 3),
+    dz: roundMeters(bestDz, 3),
+    snapped,
+  };
 }
 
 /**

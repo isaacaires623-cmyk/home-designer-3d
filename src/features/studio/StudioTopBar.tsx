@@ -14,6 +14,7 @@ import {
   Calculator,
   Camera,
   Sparkles,
+  MonitorPlay,
 } from "lucide-react";
 import { BrandMark } from "@/components/ui/BrandMark";
 import { useProjectStore } from "@/store/useProjectStore";
@@ -45,6 +46,9 @@ export function StudioTopBar({
   const undo = useProjectStore((s) => s.undo);
   const redo = useProjectStore((s) => s.redo);
   const saveToLocalStorage = useProjectStore((s) => s.saveToLocalStorage);
+  const togglePresentationMode = useProjectStore(
+    (s) => s.togglePresentationMode
+  );
 
   return (
     <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[#343B47] bg-[#16191F] px-2.5 sm:px-4">
@@ -121,7 +125,7 @@ export function StudioTopBar({
         })}
       </div>
 
-      {/* Ações Profissionais (Captura, IA, Orçamento, Exportar, Undo/Redo, Salvar) */}
+      {/* Ações Profissionais (Captura, IA, Orçamento, Apresentar, Exportar, Undo/Redo, Salvar) */}
       <div className="flex items-center gap-1.5">
         <button
           id="studio-open-capture-btn"
@@ -154,6 +158,17 @@ export function StudioTopBar({
         >
           <Calculator className="h-3.5 w-3.5 text-[#FF7518]" />
           <span className="hidden xl:inline">Orçamento</span>
+        </button>
+
+        <button
+          id="studio-presentation-btn"
+          type="button"
+          onClick={togglePresentationMode}
+          title="Modo Apresentação em tela cheia para o cliente"
+          className="hidden md:inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-[#343B47] bg-[#20242B] px-2.5 text-xs font-medium text-[#DDE1E6] hover:border-[#FF7518] cursor-pointer"
+        >
+          <MonitorPlay className="h-3.5 w-3.5 text-[#FF7518]" />
+          <span className="hidden 2xl:inline">Apresentar</span>
         </button>
 
         <button

@@ -37,6 +37,7 @@ const Scene3DCanvas = dynamic(
 export function StudioWorkspace() {
   const viewMode = useProjectStore((s) => s.viewMode);
   const selected = useProjectStore((s) => s.selected);
+  const presentationMode = useProjectStore((s) => s.presentationMode);
   const hydrateFromLocalStorage = useProjectStore(
     (s) => s.hydrateFromLocalStorage
   );
@@ -69,6 +70,10 @@ export function StudioWorkspace() {
       }
 
       const store = useProjectStore.getState();
+      if (e.key === "Escape" && store.presentationMode) {
+        store.togglePresentationMode();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         if (e.shiftKey) store.redo();
@@ -102,6 +107,9 @@ export function StudioWorkspace() {
         case "p":
           store.setActiveTool("pillar");
           break;
+        case "e":
+          store.setActiveTool("stair");
+          break;
         case "m":
           store.setActiveTool("furniture");
           break;
@@ -114,29 +122,33 @@ export function StudioWorkspace() {
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#20242B] text-[#DDE1E6]">
-      <StudioTopBar
-        onOpenProjects={() => setProjectsOpen(true)}
-        onOpenBudget={() => setBudgetOpen(true)}
-        onOpenExport={() => setExportOpen(true)}
-        onOpenCapture={() => setCaptureOpen(true)}
-        onOpenAi={() => setAiOpen(true)}
-      />
+      {!presentationMode && (
+        <StudioTopBar
+          onOpenProjects={() => setProjectsOpen(true)}
+          onOpenBudget={() => setBudgetOpen(true)}
+          onOpenExport={() => setExportOpen(true)}
+          onOpenCapture={() => setCaptureOpen(true)}
+          onOpenAi={() => setAiOpen(true)}
+        />
+      )}
 
       <div className="flex flex-1 min-h-0 overflow-hidden">
-        <StudioLeftTools
-          mobileDrawerTab={mobileLeftTab}
-          onSelectMobileTab={(tab) => {
-            if (typeof window !== "undefined" && window.innerWidth < 1024) {
-              setMobileInspectorOpen(false);
-              setMobileLeftTab(tab);
-            }
-          }}
-          onCloseMobileDrawer={() => setMobileLeftTab(null)}
-        />
+        {!presentationMode && (
+          <StudioLeftTools
+            mobileDrawerTab={mobileLeftTab}
+            onSelectMobileTab={(tab) => {
+              if (typeof window !== "undefined" && window.innerWidth < 1024) {
+                setMobileInspectorOpen(false);
+                setMobileLeftTab(tab);
+              }
+            }}
+            onCloseMobileDrawer={() => setMobileLeftTab(null)}
+          />
+        )}
 
         {/* Área Principal Sincronizada 2D / Split / 3D */}
         <main className="flex flex-1 min-w-0 flex-col md:flex-row overflow-hidden">
-          {(viewMode === "2d" || viewMode === "split") && (
+          {!presentationMode && (viewMode === "2d" || viewMode === "split") && (
             <section
               aria-label="Editor de Planta Baixa 2D"
               className={`relative min-h-0 min-w-0 ${
@@ -149,11 +161,11 @@ export function StudioWorkspace() {
             </section>
           )}
 
-          {(viewMode === "3d" || viewMode === "split") && (
+          {(presentationMode || viewMode === "3d" || viewMode === "split") && (
             <section
               aria-label="Visualizador e Editor 3D"
               className={`relative min-h-0 min-w-0 ${
-                viewMode === "split"
+                !presentationMode && viewMode === "split"
                   ? "h-1/2 md:h-full md:w-1/2"
                   : "h-full w-full"
               }`}
@@ -163,17 +175,20 @@ export function StudioWorkspace() {
           )}
         </main>
 
-        <StudioInspector
-          mobileOpen={mobileInspectorOpen}
-          onCloseMobile={() => setMobileInspectorOpen(false)}
-        />
+        {!presentationMode && (
+          <StudioInspector
+            mobileOpen={mobileInspectorOpen}
+            onCloseMobile={() => setMobileInspectorOpen(false)}
+          />
+        )}
       </div>
 
       {/* Barra Inferior Responsiva para Celular / Tablet (< xl) */}
-      <nav
-        aria-label="Atalhos rápidos do estúdio"
-        className="flex xl:hidden h-13 shrink-0 items-center justify-between border-t border-[#343B47] bg-[#16191F] px-1"
-      >
+      {!presentationMode && (
+        <nav
+          aria-label="Atalhos rápidos do estúdio"
+          className="flex xl:hidden h-13 shrink-0 items-center justify-between border-t border-[#343B47] bg-[#16191F] px-1"
+        >
         <button
           id="mobile-nav-catalog"
           type="button"
@@ -259,6 +274,7 @@ export function StudioWorkspace() {
           <span>Exportar</span>
         </button>
       </nav>
+      )}
 
       {/* Modais Profissionais Integrados ao Studio */}
       <ProjectsManagerModal

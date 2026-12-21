@@ -1,8 +1,68 @@
 "use client";
 
+import { Component, Suspense, useMemo, type ReactNode } from "react";
 import type { ThreeEvent } from "@react-three/fiber";
+import { useGLTF } from "@react-three/drei";
+import * as THREE from "three";
 import type { PlacedFurniture } from "@/core/geometry/types";
 import { getCatalogItemById } from "@/core/catalog/furniture";
+
+class GlbErrorBoundary extends Component<
+  { fallback: ReactNode; children: ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  render() {
+    if (this.state.hasError) return this.props.fallback;
+    return this.props.children;
+  }
+}
+
+function GlbModelMesh({
+  url,
+  width,
+  depth,
+  height,
+}: {
+  url: string;
+  width: number;
+  depth: number;
+  height: number;
+}) {
+  const gltf = useGLTF(url);
+  const normalized = useMemo(() => {
+    const clone = gltf.scene.clone(true);
+    const box = new THREE.Box3().setFromObject(clone);
+    const size = new THREE.Vector3();
+    const center = new THREE.Vector3();
+    box.getSize(size);
+    box.getCenter(center);
+
+    const sx = size.x > 0.001 ? width / size.x : 1;
+    const sy = size.y > 0.001 ? height / size.y : 1;
+    const sz = size.z > 0.001 ? depth / size.z : 1;
+    const uniformScale = Math.min(sx, sy, sz);
+
+    clone.scale.setScalar(uniformScale);
+    clone.position.set(
+      -center.x * uniformScale,
+      -box.min.y * uniformScale,
+      -center.z * uniformScale
+    );
+    clone.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+      }
+    });
+    return clone;
+  }, [gltf.scene, width, depth, height]);
+
+  return <primitive object={normalized} />;
+}
 
 interface ProceduralFurniture3DProps {
   item: PlacedFurniture;
@@ -15,8 +75,7 @@ interface ProceduralFurniture3DProps {
 
 /**
  * Renderiza modelos tridimensionais realistas multi-peças em escala métrica (metros)
- * para todos os 26 itens do catálogo — com almofadas, pés, puxadores, torneiras,
- * vidros, estofados e iluminação real em luminárias.
+ * para todos os 26 itens do catálogo — além de malhas .GLB reais importadas pelo usuário.
  */
 export function ProceduralFurniture3D({
   item,
@@ -54,6 +113,33 @@ export function ProceduralFurniture3D({
             opacity={0.88}
           />
         </mesh>
+      )}
+
+      {item.customGlbUrl && (
+        <GlbErrorBoundary
+          fallback={
+            <mesh castShadow receiveShadow position={[0, h / 2, 0]}>
+              <boxGeometry args={[w, h, d]} />
+              <meshStandardMaterial color={mainColor} roughness={0.5} />
+            </mesh>
+          }
+        >
+          <Suspense
+            fallback={
+              <mesh position={[0, h / 2, 0]}>
+                <boxGeometry args={[w * 0.8, h * 0.8, d * 0.8]} />
+                <meshStandardMaterial color="#FF7518" wireframe />
+              </mesh>
+            }
+          >
+            <GlbModelMesh
+              url={item.customGlbUrl}
+              width={w}
+              depth={d}
+              height={h}
+            />
+          </Suspense>
+        </GlbErrorBoundary>
       )}
 
       {item.catalogId === "sofa-3-lugares" && (

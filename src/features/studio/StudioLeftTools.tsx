@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   MousePointer2,
   PenTool,
@@ -16,6 +16,13 @@ import {
   Search,
   X,
   Move,
+  TrendingUp,
+  FileImage,
+  Upload,
+  Ruler,
+  Eye,
+  EyeOff,
+  Trash2,
 } from "lucide-react";
 import { useProjectStore } from "@/store/useProjectStore";
 import {
@@ -34,7 +41,8 @@ export type LeftDrawerTab =
   | "rooms"
   | "materials"
   | "roof_styles"
-  | "floors";
+  | "floors"
+  | "blueprint";
 
 interface StudioLeftToolsProps {
   mobileDrawerTab?: LeftDrawerTab | null;
@@ -115,17 +123,34 @@ export function StudioLeftTools({
 }: StudioLeftToolsProps) {
   const activeTool = useProjectStore((s) => s.activeTool);
   const placingCatalogId = useProjectStore((s) => s.placingCatalogId);
+  const paintBucketMaterialId = useProjectStore((s) => s.paintBucketMaterialId);
   const project = useProjectStore((s) => s.project);
 
   const setActiveTool = useProjectStore((s) => s.setActiveTool);
   const setPlacingCatalogId = useProjectStore((s) => s.setPlacingCatalogId);
+  const setPaintBucketMaterialId = useProjectStore(
+    (s) => s.setPaintBucketMaterialId
+  );
   const addFurnitureAt = useProjectStore((s) => s.addFurnitureAt);
+  const addCustomGlbFurniture = useProjectStore(
+    (s) => s.addCustomGlbFurniture
+  );
   const addRoomBlock = useProjectStore((s) => s.addRoomBlock);
   const setFloorMaterial = useProjectStore((s) => s.setFloorMaterial);
   const setActiveFloor = useProjectStore((s) => s.setActiveFloor);
   const addFloor = useProjectStore((s) => s.addFloor);
   const updateRoof = useProjectStore((s) => s.updateRoof);
   const applyDecorationStyle = useProjectStore((s) => s.applyDecorationStyle);
+  const setBlueprintOverlay = useProjectStore((s) => s.setBlueprintOverlay);
+  const updateBlueprintOverlay = useProjectStore(
+    (s) => s.updateBlueprintOverlay
+  );
+  const setBlueprintCalibrationMode = useProjectStore(
+    (s) => s.setBlueprintCalibrationMode
+  );
+
+  const glbInputRef = useRef<HTMLInputElement | null>(null);
+  const blueprintInputRef = useRef<HTMLInputElement | null>(null);
 
   const [drawerTab, setDrawerTab] = useState<LeftDrawerTab>("catalog");
   const [category, setCategory] = useState<FurnitureCategory>("sala");
@@ -167,8 +192,45 @@ export function StudioLeftTools({
     { id: "door", label: "Porta", shortcut: "D", icon: DoorOpen },
     { id: "window", label: "Janela", shortcut: "J", icon: AppWindow },
     { id: "pillar", label: "Pilar", shortcut: "P", icon: Columns3 },
+    { id: "stair", label: "Escada", shortcut: "E", icon: TrendingUp },
     { id: "furniture", label: "Móvel 3D", shortcut: "M", icon: Armchair },
   ];
+
+  const handleGlbUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    const cleanName = file.name.replace(/\.(glb|gltf)$/i, "");
+    addCustomGlbFurniture(cleanName, url, 1.1, 1.1, 1.0);
+    onCloseMobileDrawer?.();
+    e.target.value = "";
+  };
+
+  const handleBlueprintUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || "");
+      const img = new Image();
+      img.onload = () => {
+        const aspectRatio = img.width > 0 && img.height > 0 ? img.width / img.height : 1.4;
+        setBlueprintOverlay({
+          dataUrl,
+          name: file.name,
+          opacity: 0.45,
+          scaleWidthM: 12,
+          aspectRatio,
+          offsetX: 0,
+          offsetZ: 0,
+          visible: true,
+        });
+      };
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+    e.target.value = "";
+  };
 
   const normalizedQuery = searchQuery
     .trim()
@@ -192,9 +254,11 @@ export function StudioLeftTools({
       : activeTab === "rooms"
       ? "Cômodos Prontos"
       : activeTab === "materials"
-      ? "Acabamento de Piso"
+      ? "Materiais & Pintura 3D"
       : activeTab === "roof_styles"
       ? "Telhado & Estilos"
+      : activeTab === "blueprint"
+      ? "Planta Guia (Foto)"
       : "Pavimentos";
 
   const renderDrawerBody = () => (
@@ -305,6 +369,26 @@ export function StudioLeftTools({
               })}
             </div>
           )}
+
+          {/* Importar modelo 3D real .GLB/.glTF do computador/celular */}
+          <div className="pt-2 border-t border-[#343B47]">
+            <input
+              ref={glbInputRef}
+              type="file"
+              accept=".glb,.gltf"
+              onChange={handleGlbUpload}
+              className="hidden"
+            />
+            <button
+              id="catalog-import-glb-btn"
+              type="button"
+              onClick={() => glbInputRef.current?.click()}
+              className="flex w-full items-center justify-center gap-1.5 rounded-[6px] border border-[#FF7518]/50 bg-[#16191F] py-2 text-xs font-semibold text-[#DDE1E6] hover:border-[#FF7518] cursor-pointer"
+            >
+              <Upload className="h-3.5 w-3.5 text-[#FF7518]" />
+              Importar Modelo .GLB
+            </button>
+          </div>
         </div>
       )}
 
@@ -442,38 +526,65 @@ export function StudioLeftTools({
       {activeTab === "materials" && (
         <div className="space-y-2.5">
           <p className="text-[11px] leading-relaxed text-[#9EA6B3]">
-            Aplique pisos PBR texturizados em tempo real no pavimento ativo. Para
-            trocar apenas 1 cômodo, clique nele e edite em Propriedades.
+            Clique no material para aplicar no piso geral ou use{" "}
+            <strong className="text-[#FF7518]">Pintar 3D</strong> para clicar
+            direto em qualquer parede ou piso no 3D.
           </p>
-          {ARCHITECTURAL_MATERIALS.filter(
-            (m) => m.category === "piso" || m.category === "ambos"
-          ).map((mat) => {
+          {ARCHITECTURAL_MATERIALS.map((mat) => {
             const isSelected = activeFloor?.floorMaterialId === mat.id;
+            const isBucket = paintBucketMaterialId === mat.id;
             return (
-              <button
+              <div
                 key={mat.id}
-                id={`floor-mat-${mat.id}`}
-                type="button"
-                onClick={() => setFloorMaterial(mat.id)}
-                className={`flex w-full items-center gap-3 rounded-[8px] border p-2.5 text-left cursor-pointer ${
-                  isSelected
+                className={`flex items-center justify-between gap-2 rounded-[8px] border p-2 transition-colors ${
+                  isBucket || isSelected
                     ? "border-[#FF7518] bg-[#292F38]"
                     : "border-[#343B47] bg-[#16191F]/70 hover:bg-[#292F38]"
                 }`}
               >
-                <span
-                  className="h-8 w-8 shrink-0 rounded-[5px] border border-white/15"
-                  style={{ backgroundColor: mat.color }}
-                />
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-semibold text-[#DDE1E6]">
-                    {mat.name}
-                  </p>
-                  <p className="truncate text-[10px] text-[#9EA6B3]">
-                    Rugosidade {mat.roughness}
-                  </p>
-                </div>
-              </button>
+                <button
+                  id={`floor-mat-${mat.id}`}
+                  type="button"
+                  onClick={() => {
+                    if (mat.category === "piso" || mat.category === "ambos") {
+                      setFloorMaterial(mat.id);
+                    } else {
+                      setPaintBucketMaterialId(mat.id);
+                    }
+                  }}
+                  className="flex flex-1 min-w-0 items-center gap-2.5 text-left cursor-pointer"
+                >
+                  <span
+                    className="h-7 w-7 shrink-0 rounded-[5px] border border-white/15"
+                    style={{ backgroundColor: mat.color }}
+                  />
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold text-[#DDE1E6]">
+                      {mat.name}
+                    </p>
+                    <p className="truncate text-[10px] text-[#9EA6B3]">
+                      {mat.category === "parede" ? "Parede" : "Piso & Parede"}
+                    </p>
+                  </div>
+                </button>
+                <button
+                  id={`paint-3d-${mat.id}`}
+                  type="button"
+                  onClick={() => {
+                    setPaintBucketMaterialId(isBucket ? null : mat.id);
+                    onCloseMobileDrawer?.();
+                  }}
+                  title="Ativar Balde 3D e clicar na parede ou piso"
+                  className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-[5px] px-2 text-[10.5px] font-semibold cursor-pointer ${
+                    isBucket
+                      ? "bg-[#FF7518] text-[#16191F]"
+                      : "bg-[#20242B] text-[#DDE1E6] border border-[#343B47] hover:border-[#FF7518]"
+                  }`}
+                >
+                  <PaintBucket className="h-3 w-3" />
+                  3D
+                </button>
+              </div>
             );
           })}
         </div>
@@ -613,6 +724,120 @@ export function StudioLeftTools({
           </button>
         </div>
       )}
+
+      {activeTab === "blueprint" && (
+        <div className="space-y-4">
+          <p className="text-[11px] leading-relaxed text-[#9EA6B3]">
+            Suba a imagem de uma planta baixa (PNG/JPG), calibre uma medida
+            real e desenhe as paredes 2D/3D por cima com precisão.
+          </p>
+
+          <input
+            ref={blueprintInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            onChange={handleBlueprintUpload}
+            className="hidden"
+          />
+
+          <button
+            id="upload-blueprint-btn"
+            type="button"
+            onClick={() => blueprintInputRef.current?.click()}
+            className="flex w-full items-center justify-center gap-1.5 rounded-[6px] bg-[#FF7518] py-2.5 text-xs font-semibold text-[#16191F] hover:bg-[#E8630C] cursor-pointer"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            {project.blueprint ? "Trocar Imagem da Planta" : "Subir Planta Baixa"}
+          </button>
+
+          {project.blueprint && (
+            <div className="space-y-3 rounded-[8px] border border-[#343B47] bg-[#16191F] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate text-xs font-semibold text-[#DDE1E6]">
+                  {project.blueprint.name}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateBlueprintOverlay({
+                      visible: !project.blueprint?.visible,
+                    })
+                  }
+                  title="Mostrar / ocultar planta guia"
+                  className="text-[#DDE1E6] hover:text-[#FF7518] cursor-pointer"
+                >
+                  {project.blueprint.visible ? (
+                    <Eye className="h-4 w-4" />
+                  ) : (
+                    <EyeOff className="h-4 w-4 text-[#9EA6B3]" />
+                  )}
+                </button>
+              </div>
+
+              <div>
+                <label className="flex justify-between text-[10.5px] text-[#9EA6B3]">
+                  <span>Transparência</span>
+                  <span>{Math.round(project.blueprint.opacity * 100)}%</span>
+                </label>
+                <input
+                  type="range"
+                  min={0.1}
+                  max={0.95}
+                  step={0.05}
+                  value={project.blueprint.opacity}
+                  onChange={(e) =>
+                    updateBlueprintOverlay({
+                      opacity: parseFloat(e.target.value),
+                    })
+                  }
+                  className="mt-1 w-full accent-[#FF7518]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10.5px] text-[#9EA6B3]">
+                  Largura Total da Imagem (m)
+                </label>
+                <input
+                  type="number"
+                  step={0.5}
+                  min={2}
+                  max={80}
+                  value={project.blueprint.scaleWidthM}
+                  onChange={(e) =>
+                    updateBlueprintOverlay({
+                      scaleWidthM: Math.max(2, parseFloat(e.target.value) || 12),
+                    })
+                  }
+                  className="mt-1 h-8 w-full rounded border border-[#343B47] bg-[#20242B] px-2 font-mono text-xs text-[#DDE1E6]"
+                />
+              </div>
+
+              <button
+                id="calibrate-blueprint-btn"
+                type="button"
+                onClick={() => {
+                  setBlueprintCalibrationMode(true);
+                  onCloseMobileDrawer?.();
+                }}
+                className="flex w-full items-center justify-center gap-1.5 rounded-[6px] border border-[#FF7518]/60 bg-[#20242B] py-2 text-xs font-semibold text-[#FF7518] hover:bg-[#292F38] cursor-pointer"
+              >
+                <Ruler className="h-3.5 w-3.5" />
+                Calibrar Escala (2 Pontos)
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setBlueprintOverlay(null)}
+                className="flex w-full items-center justify-center gap-1.5 rounded-[6px] bg-[#20242B] py-1.5 text-[11px] text-[#9EA6B3] hover:text-[#EF4444] cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Remover Planta Guia
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 
@@ -672,7 +897,7 @@ export function StudioLeftTools({
             id="drawer-tab-materials"
             type="button"
             onClick={() => selectTab("materials")}
-            title="Pisos e Materiais PBR"
+            title="Pisos e Pintura 3D"
             className={`flex h-10 w-11 sm:h-11 sm:w-12 shrink-0 flex-col items-center justify-center rounded-[8px] transition-colors cursor-pointer ${
               activeTab === "materials"
                 ? "bg-[#DDE1E6] text-[#20242B]"
@@ -681,7 +906,24 @@ export function StudioLeftTools({
           >
             <PaintBucket className="h-4 w-4" />
             <span className="mt-0.5 text-[9px] font-medium leading-none">
-              Pisos
+              Pintar
+            </span>
+          </button>
+
+          <button
+            id="drawer-tab-blueprint"
+            type="button"
+            onClick={() => selectTab("blueprint")}
+            title="Planta Guia (Subir foto para desenhar por cima)"
+            className={`flex h-10 w-11 sm:h-11 sm:w-12 shrink-0 flex-col items-center justify-center rounded-[8px] transition-colors cursor-pointer ${
+              activeTab === "blueprint"
+                ? "bg-[#DDE1E6] text-[#20242B]"
+                : "text-[#9EA6B3] hover:bg-[#292F38] hover:text-[#DDE1E6]"
+            }`}
+          >
+            <FileImage className="h-4 w-4" />
+            <span className="mt-0.5 text-[9px] font-medium leading-none">
+              Planta
             </span>
           </button>
 

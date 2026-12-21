@@ -3,6 +3,9 @@ import {
   calculateFloorMetrics,
   checkFurnitureCollision,
   clampOpeningToWall,
+  computeRoomSnapDelta,
+  computeSmartGuidesAndDistances,
+  computeSupportElevation,
   detectRooms,
   pointInPolygon,
   resizeWallNodes,
@@ -200,5 +203,74 @@ describe("Motor Geométrico em Metros (src/core/geometry/engine.ts)", () => {
     const movedFurniture = afterFloor.furniture[0];
     expect(movedFurniture.x).toBeCloseTo(startX + 1.5, 2);
     expect(movedFurniture.z).toBeCloseTo(startZ + 0.5, 2);
+  });
+
+  it("executa empilhamento em superfícies, guias inteligentes, encaixe de cômodos, escada 3D, pintura 3D e câmeras salvas", () => {
+    const store = useProjectStore.getState();
+    store.createNewProject({
+      name: "Teste Recursos 1-7",
+      mode: "custom_house",
+      widthM: 8,
+      depthM: 6,
+    });
+
+    // 1. Empilhamento automático (planta-vaso sobre mesa-jantar -> y = 0.76 m)
+    useProjectStore.getState().addFurnitureAt("mesa-jantar", { x: 0, z: 0 });
+    useProjectStore.getState().addFurnitureAt("planta-vaso", { x: 0.1, z: 0 });
+    const floor1 = useProjectStore.getState().project.floors[0];
+    const plant = floor1.furniture.find((f) => f.catalogId === "planta-vaso");
+    expect(plant).toBeDefined();
+    expect(plant!.y).toBeCloseTo(0.76, 2);
+    expect(
+      computeSupportElevation(
+        { x: 0, z: 0 },
+        0.55,
+        0.55,
+        "planta-vaso",
+        floor1.furniture
+      ).y
+    ).toBeCloseTo(0.76, 2);
+
+    // 2. Smart Guides e distância até paredes + encaixe de cômodos
+    const smart = computeSmartGuidesAndDistances(
+      { x: 0.05, z: 1.5 },
+      0.8,
+      0.8,
+      "dummy",
+      floor1.furniture,
+      floor1.walls,
+      floor1.nodes
+    );
+    expect(smart.snappedPos.x).toBe(0);
+    expect(smart.guides.some((g) => g.kind === "align")).toBe(true);
+    expect(smart.guides.some((g) => g.kind === "distance")).toBe(true);
+
+    const roomSnap = computeRoomSnapDelta(
+      ["n-move"],
+      [
+        { id: "n-move", x: 1.0, z: 0 },
+        { id: "n-other", x: 2.1, z: 0 },
+      ],
+      0.98,
+      0,
+      0.2
+    );
+    expect(roomSnap.snapped).toBe(true);
+    expect(roomSnap.dx).toBeCloseTo(1.1, 2);
+
+    // 3. Escada 3D, pintura 3D e câmeras salvas
+    useProjectStore.getState().addStairAt({ x: -2, z: 1 }, "l_shape");
+    const wallId = useProjectStore.getState().project.floors[0].walls[0].id;
+    useProjectStore.getState().paintWall(wallId, "concreto-grafite");
+    useProjectStore
+      .getState()
+      .saveCameraAngle("Vista Principal", [8, 6, 8], [0, 1, 0]);
+
+    const finalState = useProjectStore.getState();
+    expect(finalState.project.floors[0].stairs?.length).toBe(1);
+    expect(finalState.project.floors[0].walls[0].materialId).toBe(
+      "concreto-grafite"
+    );
+    expect(finalState.project.savedCameras?.length).toBe(1);
   });
 });

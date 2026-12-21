@@ -43,6 +43,7 @@ export function StudioInspector({
   const updateWallProperties = useProjectStore((s) => s.updateWallProperties);
   const updateOpening = useProjectStore((s) => s.updateOpening);
   const updatePillar = useProjectStore((s) => s.updatePillar);
+  const updateStair = useProjectStore((s) => s.updateStair);
   const updateFurniture = useProjectStore((s) => s.updateFurniture);
   const updateRoomOverride = useProjectStore((s) => s.updateRoomOverride);
   const moveRoom = useProjectStore((s) => s.moveRoom);
@@ -83,6 +84,11 @@ export function StudioInspector({
       ? (floor?.pillars ?? []).find((p) => p.id === selected.id)
       : undefined;
 
+  const selectedStair =
+    selected?.kind === "stair"
+      ? (floor?.stairs ?? []).find((st) => st.id === selected.id)
+      : undefined;
+
   const selectedFurniture =
     selected?.kind === "furniture"
       ? floor?.furniture.find((f) => f.id === selected.id)
@@ -121,6 +127,8 @@ export function StudioInspector({
       }`
     : selectedPillar
     ? "Propriedades · Pilar"
+    : selectedStair
+    ? "Propriedades · Escada 3D"
     : selectedFurniture
     ? "Propriedades · Móvel 3D"
     : "Resumo do Projeto";
@@ -386,6 +394,52 @@ export function StudioInspector({
       {/* INSPETOR DE PORTA / JANELA */}
       {selectedOpening && (
         <div className="space-y-4">
+          <div>
+            <label
+              htmlFor="inspector-opening-style"
+              className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-[#20242B]/75"
+            >
+              Modelo / Estilo
+            </label>
+            <select
+              id="inspector-opening-style"
+              value={selectedOpening.openingStyle ?? "standard"}
+              onChange={(e) => {
+                const style = e.target.value as
+                  | "standard"
+                  | "sliding_glass"
+                  | "double_door"
+                  | "floor_to_ceiling"
+                  | "archway";
+                updateOpening(selectedOpening.id, {
+                  openingStyle: style,
+                  ...(style === "sliding_glass" ? { width: 1.8 } : {}),
+                  ...(style === "double_door" ? { width: 1.6 } : {}),
+                  ...(style === "floor_to_ceiling"
+                    ? { sillHeight: 0.1, height: 2.3 }
+                    : {}),
+                });
+              }}
+              className="mt-1 h-9 w-full rounded-[6px] border border-[#BCC3CE] bg-[#EDF0F4] px-2.5 text-xs font-semibold text-[#20242B]"
+            >
+              {selectedOpening.type === "door" ? (
+                <>
+                  <option value="standard">Porta Padrão (Madeira)</option>
+                  <option value="sliding_glass">Porta de Correr (Vidro)</option>
+                  <option value="double_door">Porta Dupla de Entrada</option>
+                  <option value="archway">Vão Livre / Passagem</option>
+                </>
+              ) : (
+                <>
+                  <option value="standard">Janela Padrão c/ Peitoril</option>
+                  <option value="floor_to_ceiling">
+                    Pele de Vidro Piso-Teto
+                  </option>
+                </>
+              )}
+            </select>
+          </div>
+
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-[#20242B]/75">
@@ -595,6 +649,32 @@ export function StudioInspector({
           </div>
 
           <div>
+            <label
+              htmlFor="inspector-furniture-y"
+              className="flex items-center justify-between text-[10px] font-semibold uppercase text-[#20242B]/70"
+            >
+              <span>Elevação do Piso (Y em metros)</span>
+              <span className="font-mono text-[#FF7518]">
+                {selectedFurniture.y.toFixed(2)} m
+              </span>
+            </label>
+            <input
+              id="inspector-furniture-y"
+              type="number"
+              step={0.05}
+              min={0}
+              max={3.5}
+              value={selectedFurniture.y}
+              onChange={(e) =>
+                updateFurniture(selectedFurniture.id, {
+                  y: Math.max(0, parseFloat(e.target.value) || 0),
+                })
+              }
+              className="mt-1 h-8 w-full rounded border border-[#BCC3CE] bg-[#EDF0F4] px-2 font-[family-name:var(--font-jetbrains-mono)] text-xs"
+            />
+          </div>
+
+          <div>
             <span className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-[#20242B]/75">
               Acabamento / Cor
             </span>
@@ -773,11 +853,138 @@ export function StudioInspector({
         </div>
       )}
 
+      {/* INSPETOR DE ESCADA 3D PARAMÉTRICA */}
+      {selectedStair && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-3 gap-1.5">
+            {(
+              [
+                { id: "straight", label: "Reta" },
+                { id: "l_shape", label: "Em L" },
+                { id: "u_shape", label: "Em U" },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => updateStair(selectedStair.id, { type: t.id })}
+                className={`rounded-[6px] py-2 text-xs font-semibold cursor-pointer ${
+                  selectedStair.type === t.id
+                    ? "bg-[#FF7518] text-[#16191F]"
+                    : "bg-[#20242B] text-[#DDE1E6]"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[10px] font-semibold uppercase text-[#20242B]/70">
+                Largura (m)
+              </label>
+              <input
+                type="number"
+                step={0.05}
+                min={0.7}
+                max={2.4}
+                value={selectedStair.width}
+                onChange={(e) =>
+                  updateStair(selectedStair.id, {
+                    width: Math.max(0.7, parseFloat(e.target.value) || 1.0),
+                  })
+                }
+                className="mt-1 h-8 w-full rounded border border-[#BCC3CE] bg-[#EDF0F4] px-2 font-mono text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-semibold uppercase text-[#20242B]/70">
+                Comprimento (m)
+              </label>
+              <input
+                type="number"
+                step={0.1}
+                min={1.4}
+                max={7.0}
+                value={selectedStair.length}
+                onChange={(e) =>
+                  updateStair(selectedStair.id, {
+                    length: Math.max(1.4, parseFloat(e.target.value) || 3.2),
+                  })
+                }
+                className="mt-1 h-8 w-full rounded border border-[#BCC3CE] bg-[#EDF0F4] px-2 font-mono text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-semibold uppercase text-[#20242B]/70">
+                Altura (m)
+              </label>
+              <input
+                type="number"
+                step={0.1}
+                min={1.0}
+                max={5.0}
+                value={selectedStair.height}
+                onChange={(e) =>
+                  updateStair(selectedStair.id, {
+                    height: Math.max(1.0, parseFloat(e.target.value) || 2.8),
+                  })
+                }
+                className="mt-1 h-8 w-full rounded border border-[#BCC3CE] bg-[#EDF0F4] px-2 font-mono text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-semibold uppercase text-[#20242B]/70">
+                Degraus
+              </label>
+              <input
+                type="number"
+                step={1}
+                min={5}
+                max={28}
+                value={selectedStair.steps}
+                onChange={(e) =>
+                  updateStair(selectedStair.id, {
+                    steps: Math.max(5, parseInt(e.target.value, 10) || 15),
+                  })
+                }
+                className="mt-1 h-8 w-full rounded border border-[#BCC3CE] bg-[#EDF0F4] px-2 font-mono text-xs"
+              />
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() =>
+              updateStair(selectedStair.id, {
+                rotationY:
+                  (selectedStair.rotationY + Math.PI / 2) % (Math.PI * 2),
+              })
+            }
+            className="flex w-full items-center justify-center gap-1.5 rounded-[6px] bg-[#20242B] py-2 text-xs font-medium text-[#DDE1E6] hover:bg-[#292F38] cursor-pointer"
+          >
+            <RotateCw className="h-3.5 w-3.5 text-[#FF7518]" />
+            Girar Escada +90°
+          </button>
+
+          <button
+            type="button"
+            onClick={deleteSelected}
+            className="flex w-full items-center justify-center gap-1.5 rounded-[6px] bg-[#20242B] py-2 text-xs font-semibold text-[#DDE1E6] hover:bg-[#B92B2B] cursor-pointer"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Remover escada
+          </button>
+        </div>
+      )}
+
       {/* RESUMO MÉTRICO QUANDO NADA ESTÁ SELECIONADO */}
       {!selectedRoom &&
         !selectedWall &&
         !selectedOpening &&
         !selectedPillar &&
+        !selectedStair &&
         !selectedFurniture &&
         metrics && (
           <div className="space-y-4">

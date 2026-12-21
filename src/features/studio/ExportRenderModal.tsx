@@ -25,6 +25,7 @@ export function ExportRenderModal({ open, onClose }: ExportRenderModalProps) {
 
   const [exportLog, setExportLog] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [comparePos, setComparePos] = useState(50);
 
   if (!open) return null;
 
@@ -245,6 +246,48 @@ export function ExportRenderModal({ open, onClose }: ExportRenderModalProps) {
                     </div>
                   </div>
                 ))}
+              </div>
+            )}
+
+            {/* Comparador Interativo Antes × Depois entre 2 renderizações */}
+            {renders.length >= 2 && (
+              <div className="mt-4 rounded-[8px] bg-[#20242B] p-3 text-[#DDE1E6]">
+                <div className="flex items-center justify-between">
+                  <p className="font-[family-name:var(--font-jetbrains-mono)] text-[10px] uppercase text-[#FF7518]">
+                    Comparador Interativo (Arraste para comparar)
+                  </p>
+                  <span className="font-mono text-[10px] text-[#9EA6B3]">
+                    {renders[1].label} × {renders[0].label}
+                  </span>
+                </div>
+                <div className="relative mt-2 h-48 w-full overflow-hidden rounded-[6px] border border-[#343B47] bg-[#16191F]">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={renders[1].dataUrl}
+                    alt={renders[1].label}
+                    className="absolute inset-0 h-full w-full object-cover"
+                  />
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={renders[0].dataUrl}
+                    alt={renders[0].label}
+                    style={{ clipPath: `inset(0 ${100 - comparePos}% 0 0)` }}
+                    className="absolute inset-0 h-full w-full object-cover"
+                  />
+                  <div
+                    style={{ left: `${comparePos}%` }}
+                    className="pointer-events-none absolute inset-y-0 w-0.5 bg-[#FF7518] shadow-[0_0_8px_#FF7518]"
+                  />
+                </div>
+                <input
+                  id="render-compare-slider"
+                  type="range"
+                  min={5}
+                  max={95}
+                  value={comparePos}
+                  onChange={(e) => setComparePos(Number(e.target.value))}
+                  className="mt-2 w-full accent-[#FF7518] cursor-ew-resize"
+                />
               </div>
             )}
 

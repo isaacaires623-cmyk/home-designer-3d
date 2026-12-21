@@ -5,6 +5,8 @@ import { ZoomIn, ZoomOut, Maximize2, Magnet, Compass } from "lucide-react";
 import { useProjectStore } from "@/store/useProjectStore";
 import {
   checkFurnitureCollision,
+  computeRoomSnapDelta,
+  computeSmartGuidesAndDistances,
   detectRooms,
   distance2D,
   findNearestWall,
@@ -14,6 +16,7 @@ import {
   wallAngle,
   wallCorners2D,
   wallLength,
+  type SmartGuideLine,
 } from "@/core/geometry/engine";
 import type { Vec2 } from "@/core/geometry/types";
 import { getCatalogItemById } from "@/core/catalog/furniture";
@@ -38,6 +41,9 @@ export function FloorplanCanvas2D() {
   const enableGridSnap = useProjectStore((s) => s.enableGridSnap);
   const enableOrthoSnap = useProjectStore((s) => s.enableOrthoSnap);
   const showDimensions = useProjectStore((s) => s.showDimensions);
+  const blueprintCalibrationMode = useProjectStore(
+    (s) => s.blueprintCalibrationMode
+  );
 
   const setSelected = useProjectStore((s) => s.setSelected);
   const addWallSegment = useProjectStore((s) => s.addWallSegment);
@@ -45,10 +51,19 @@ export function FloorplanCanvas2D() {
   const moveRoom = useProjectStore((s) => s.moveRoom);
   const addOpeningOnWall = useProjectStore((s) => s.addOpeningOnWall);
   const addPillarAt = useProjectStore((s) => s.addPillarAt);
+  const addStairAt = useProjectStore((s) => s.addStairAt);
+  const moveStair = useProjectStore((s) => s.moveStair);
   const addFurnitureAt = useProjectStore((s) => s.addFurnitureAt);
   const moveFurniture = useProjectStore((s) => s.moveFurniture);
   const toggleGridSnap = useProjectStore((s) => s.toggleGridSnap);
   const toggleOrthoSnap = useProjectStore((s) => s.toggleOrthoSnap);
+  const setBlueprintCalibrationMode = useProjectStore(
+    (s) => s.setBlueprintCalibrationMode
+  );
+  const updateBlueprintOverlay = useProjectStore(
+    (s) => s.updateBlueprintOverlay
+  );
+  const setStatusMessage = useProjectStore((s) => s.setStatusMessage);
 
   const floor = useMemo(
     () =>
@@ -69,7 +84,7 @@ export function FloorplanCanvas2D() {
     offsetY: 0,
   });
 
-  // Estado transitório de desenho / arraste
+  // Estado transitório de desenho / arraste / guias / calibração de planta guia
   const [drawStart, setDrawStart] = useState<{
     point: Vec2;
     nodeId: string | null;
@@ -80,6 +95,33 @@ export function FloorplanCanvas2D() {
     nodeId: string | null;
     isOrtho: boolean;
   } | null>(null);
+  const [smartGuides, setSmartGuides] = useState<SmartGuideLine[]>([]);
+  const [calibPoints, setCalibPoints] = useState<Vec2[]>([]);
+  const [calibRealMeters, setCalibRealMeters] = useState("4.0");
+  const [loadedBlueprint, setLoadedBlueprint] = useState<{
+    url: string;
+    img: HTMLImageElement;
+  } | null>(null);
+
+  useEffect(() => {
+    const url = project.blueprint?.dataUrl;
+    if (!url) return;
+    let cancelled = false;
+    const img = new Image();
+    img.onload = () => {
+      if (!cancelled) setLoadedBlueprint({ url, img });
+    };
+    img.src = url;
+    return () => {
+      cancelled = true;
+    };
+  }, [project.blueprint?.dataUrl]);
+
+  const blueprintImg =
+    project.blueprint?.dataUrl &&
+    loadedBlueprint?.url === project.blueprint.dataUrl
+      ? loadedBlueprint.img
+      : null;
 
   const panRef = useRef<{
     active: boolean;
@@ -98,6 +140,7 @@ export function FloorplanCanvas2D() {
   const dragEntityRef = useRef<
     | { kind: "node"; id: string; moved: boolean }
     | { kind: "furniture"; id: string; dx: number; dz: number; moved: boolean }
+    | { kind: "stair"; id: string; dx: number; dz: number; moved: boolean }
     | { kind: "room"; id: string; lastX: number; lastZ: number; moved: boolean }
     | null
   >(null);
@@ -194,6 +237,27 @@ export function FloorplanCanvas2D() {
       drawGridLines(0.25, "rgba(221, 225, 230, 0.035)", 1);
     }
     drawGridLines(1.0, "rgba(221, 225, 230, 0.08)", 1);
+
+    // Planta Baixa Guia (Blueprint Tracing)
+    if (project.blueprint?.visible && blueprintImg) {
+      const bp = project.blueprint;
+      const wM = bp.scaleWidthM;
+      const hM = bp.scaleWidthM / Math.max(0.1, bp.aspectRatio);
+      const topLeft = worldToScreen({
+        x: bp.offsetX - wM / 2,
+        z: bp.offsetZ - hM / 2,
+      });
+      ctx.save();
+      ctx.globalAlpha = Math.max(0.05, Math.min(1, bp.opacity));
+      ctx.drawImage(
+        blueprintImg,
+        topLeft.sx,
+        topLeft.sy,
+        wM * cam.scale,
+        hM * cam.scale
+      );
+      ctx.restore();
+    }
 
     // Limite do terreno
     const lotTopLeft = worldToScreen({
@@ -398,29 +462,96 @@ export function FloorplanCanvas2D() {
       ctx.fillRect(-wPx / 2, -thPx / 2 - 1, wPx, thPx + 2);
 
       if (op.type === "door") {
-        // Batente + Folha + Arco de abertura 90°
         ctx.strokeStyle = isSelected ? "#FFFFFF" : "#FF7518";
         ctx.lineWidth = isSelected ? 2.4 : 1.8;
-        ctx.beginPath();
-        ctx.moveTo(-wPx / 2, 0);
-        ctx.lineTo(-wPx / 2, wPx);
-        ctx.stroke();
 
-        ctx.setLineDash([4, 3]);
-        ctx.beginPath();
-        ctx.arc(-wPx / 2, 0, wPx, 0, Math.PI / 2);
-        ctx.stroke();
-        ctx.setLineDash([]);
+        if (op.openingStyle === "archway") {
+          ctx.setLineDash([4, 3]);
+          ctx.strokeRect(-wPx / 2, -thPx / 2, wPx, thPx);
+          ctx.setLineDash([]);
+        } else if (op.openingStyle === "sliding_glass") {
+          ctx.strokeStyle = isSelected ? "#FFFFFF" : "#7EC8E3";
+          ctx.strokeRect(-wPx / 2, -thPx / 3, wPx * 0.54, thPx * 0.35);
+          ctx.strokeRect(-wPx * 0.04, 0, wPx * 0.54, thPx * 0.35);
+        } else if (op.openingStyle === "double_door") {
+          const hw = wPx / 2;
+          ctx.beginPath();
+          ctx.moveTo(-hw, 0);
+          ctx.lineTo(-hw, hw);
+          ctx.moveTo(hw, 0);
+          ctx.lineTo(hw, hw);
+          ctx.stroke();
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.arc(-hw, 0, hw, 0, Math.PI / 2);
+          ctx.arc(hw, 0, hw, Math.PI / 2, Math.PI);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        } else {
+          ctx.beginPath();
+          ctx.moveTo(-wPx / 2, 0);
+          ctx.lineTo(-wPx / 2, wPx);
+          ctx.stroke();
+
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.arc(-wPx / 2, 0, wPx, 0, Math.PI / 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
       } else {
         // Símbolo arquitetônico de janela (moldura + vidro duplo)
         ctx.strokeStyle = isSelected ? "#FF7518" : "#7EC8E3";
-        ctx.lineWidth = 2;
+        ctx.lineWidth = op.openingStyle === "floor_to_ceiling" ? 2.6 : 2;
         ctx.strokeRect(-wPx / 2, -thPx / 2, wPx, thPx);
         ctx.beginPath();
         ctx.moveTo(-wPx / 2, 0);
         ctx.lineTo(wPx / 2, 0);
         ctx.stroke();
       }
+      ctx.restore();
+    }
+
+    // 6.4 Escadas Paramétricas 2D
+    for (const stair of floor.stairs ?? []) {
+      const p = worldToScreen({ x: stair.x, z: stair.z });
+      const wPx = (stair.type === "u_shape" ? stair.width * 2.1 : stair.width) * cam.scale;
+      const lPx = stair.length * cam.scale;
+      const isSelected = selected?.kind === "stair" && selected.id === stair.id;
+
+      ctx.save();
+      ctx.translate(p.sx, p.sy);
+      ctx.rotate(-stair.rotationY);
+
+      ctx.fillStyle = isSelected ? "rgba(255, 117, 24, 0.22)" : "rgba(221, 225, 230, 0.14)";
+      ctx.strokeStyle = isSelected ? "#FF7518" : "#DDE1E6";
+      ctx.lineWidth = isSelected ? 2 : 1.4;
+      ctx.fillRect(-wPx / 2, -lPx / 2, wPx, lPx);
+      ctx.strokeRect(-wPx / 2, -lPx / 2, wPx, lPx);
+
+      // Linhas dos degraus
+      const stepLines = Math.min(18, Math.max(4, stair.steps));
+      ctx.beginPath();
+      for (let i = 1; i < stepLines; i++) {
+        const y = -lPx / 2 + (lPx * i) / stepLines;
+        ctx.moveTo(-wPx / 2, y);
+        ctx.lineTo(wPx / 2, y);
+      }
+      ctx.strokeStyle = isSelected ? "#FF7518" : "rgba(221, 225, 230, 0.45)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Seta direcional de subida
+      ctx.beginPath();
+      ctx.moveTo(0, -lPx * 0.35);
+      ctx.lineTo(0, lPx * 0.35);
+      ctx.lineTo(-5, lPx * 0.22);
+      ctx.moveTo(0, lPx * 0.35);
+      ctx.lineTo(5, lPx * 0.22);
+      ctx.strokeStyle = "#FF7518";
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
       ctx.restore();
     }
 
@@ -470,6 +601,62 @@ export function FloorplanCanvas2D() {
       ctx.strokeStyle = "#DDE1E6";
       ctx.lineWidth = 1.5;
       ctx.stroke();
+    }
+
+    // 7.5 Smart Guides (alinhamento + cotas de distância até paredes)
+    for (const g of smartGuides) {
+      const a = worldToScreen({ x: g.x1, z: g.z1 });
+      const b = worldToScreen({ x: g.x2, z: g.z2 });
+      ctx.save();
+      ctx.strokeStyle = g.kind === "align" ? "#FF7518" : "#7EC8E3";
+      ctx.lineWidth = g.kind === "align" ? 1.5 : 1.2;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(a.sx, a.sy);
+      ctx.lineTo(b.sx, b.sy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      if (g.label) {
+        const mx = (a.sx + b.sx) / 2;
+        const my = (a.sy + b.sy) / 2;
+        ctx.font = "600 10px var(--font-jetbrains-mono), monospace";
+        const tw = ctx.measureText(g.label).width;
+        ctx.fillStyle = "rgba(22, 25, 31, 0.9)";
+        ctx.fillRect(mx - tw / 2 - 4, my - 8, tw + 8, 16);
+        ctx.fillStyle = "#7EC8E3";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(g.label, mx, my);
+      }
+      ctx.restore();
+    }
+
+    // 7.8 Pontos de calibração da Planta Baixa Guia
+    if (blueprintCalibrationMode && calibPoints.length > 0) {
+      calibPoints.forEach((pt, idx) => {
+        const p = worldToScreen(pt);
+        ctx.beginPath();
+        ctx.arc(p.sx, p.sy, 6, 0, Math.PI * 2);
+        ctx.fillStyle = "#FF7518";
+        ctx.fill();
+        ctx.strokeStyle = "#FFFFFF";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = "#FFFFFF";
+        ctx.font = "600 11px var(--font-jetbrains-mono), monospace";
+        ctx.fillText(`P${idx + 1}`, p.sx + 10, p.sy - 8);
+      });
+      if (calibPoints.length === 2) {
+        const p1 = worldToScreen(calibPoints[0]);
+        const p2 = worldToScreen(calibPoints[1]);
+        ctx.beginPath();
+        ctx.moveTo(p1.sx, p1.sy);
+        ctx.lineTo(p2.sx, p2.sy);
+        ctx.strokeStyle = "#FF7518";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
     }
 
     // 8. Preview interativo de ferramenta ativa
@@ -554,6 +741,11 @@ export function FloorplanCanvas2D() {
     rooms,
     project.lotWidth,
     project.lotDepth,
+    project.blueprint,
+    blueprintImg,
+    blueprintCalibrationMode,
+    calibPoints,
+    smartGuides,
     selected,
     showDimensions,
     activeTool,
@@ -592,6 +784,12 @@ export function FloorplanCanvas2D() {
         startOffsetY: cam.offsetY,
       };
       canvasRef.current?.setPointerCapture(e.pointerId);
+      return;
+    }
+
+    // Calibração de escala da Planta Baixa Guia (2 pontos)
+    if (blueprintCalibrationMode && e.button === 0) {
+      setCalibPoints((prev) => (prev.length >= 2 ? [world] : [...prev, world]));
       return;
     }
 
@@ -636,12 +834,40 @@ export function FloorplanCanvas2D() {
       return;
     }
 
+    if (activeTool === "stair") {
+      addStairAt(snapped.point, "straight");
+      return;
+    }
+
     if (activeTool === "furniture") {
       addFurnitureAt(placingCatalogId, snapped.point);
       return;
     }
 
-    // Modo SELECT: checar Pilar -> Nó -> Móvel -> Abertura -> Parede -> Pan
+    // Modo SELECT: checar Escada -> Pilar -> Nó -> Móvel -> Abertura -> Parede -> Cômodo -> Pan
+    const hitStair = (floor.stairs ?? []).find((st) => {
+      const cos = Math.cos(st.rotationY);
+      const sin = Math.sin(st.rotationY);
+      const dx = world.x - st.x;
+      const dz = world.z - st.z;
+      const lx = dx * cos - dz * sin;
+      const lz = dx * sin + dz * cos;
+      const hw = (st.type === "u_shape" ? st.width * 2.1 : st.width) / 2 + 0.08;
+      return Math.abs(lx) <= hw && Math.abs(lz) <= st.length / 2 + 0.08;
+    });
+    if (hitStair) {
+      setSelected({ kind: "stair", id: hitStair.id });
+      dragEntityRef.current = {
+        kind: "stair",
+        id: hitStair.id,
+        dx: hitStair.x - world.x,
+        dz: hitStair.z - world.z,
+        moved: false,
+      };
+      canvasRef.current?.setPointerCapture(e.pointerId);
+      return;
+    }
+
     const hitPillar = (floor.pillars ?? []).find(
       (pil) =>
         Math.hypot(world.x - pil.x, world.z - pil.z) <=
@@ -770,7 +996,7 @@ export function FloorplanCanvas2D() {
     if (dragEntityRef.current?.kind === "node") {
       dragEntityRef.current.moved = true;
       moveNode(dragEntityRef.current.id, snapped.point, false);
-    } else if (dragEntityRef.current?.kind === "furniture") {
+    } else if (dragEntityRef.current?.kind === "stair") {
       dragEntityRef.current.moved = true;
       const targetPos = {
         x: world.x + dragEntityRef.current.dx,
@@ -782,18 +1008,51 @@ export function FloorplanCanvas2D() {
             z: Math.round(targetPos.z / gridStep) * gridStep,
           }
         : targetPos;
-      moveFurniture(dragEntityRef.current.id, snappedPos, false);
+      moveStair(dragEntityRef.current.id, snappedPos, false);
+    } else if (dragEntityRef.current?.kind === "furniture") {
+      dragEntityRef.current.moved = true;
+      const furn = floor.furniture.find((f) => f.id === dragEntityRef.current?.id);
+      const targetPos = {
+        x: world.x + dragEntityRef.current.dx,
+        z: world.z + dragEntityRef.current.dz,
+      };
+      const gridPos = enableGridSnap
+        ? {
+            x: Math.round(targetPos.x / gridStep) * gridStep,
+            z: Math.round(targetPos.z / gridStep) * gridStep,
+          }
+        : targetPos;
+
+      if (furn) {
+        const smart = computeSmartGuidesAndDistances(
+          gridPos,
+          furn.width,
+          furn.depth,
+          furn.id,
+          floor.furniture,
+          floor.walls,
+          floor.nodes
+        );
+        setSmartGuides(smart.guides);
+        moveFurniture(dragEntityRef.current.id, smart.snappedPos, false);
+      } else {
+        moveFurniture(dragEntityRef.current.id, gridPos, false);
+      }
     } else if (dragEntityRef.current?.kind === "room") {
       const step = enableGridSnap ? gridStep : 0.05;
       const rawDx = world.x - dragEntityRef.current.lastX;
       const rawDz = world.z - dragEntityRef.current.lastZ;
-      const dx = Math.trunc(rawDx / step) * step;
-      const dz = Math.trunc(rawDz / step) * step;
-      if (Math.abs(dx) >= 0.001 || Math.abs(dz) >= 0.001) {
+      const baseDx = Math.trunc(rawDx / step) * step;
+      const baseDz = Math.trunc(rawDz / step) * step;
+      if (Math.abs(baseDx) >= 0.001 || Math.abs(baseDz) >= 0.001) {
+        const room = rooms.find((r) => r.id === dragEntityRef.current?.id);
+        const snapRes = room
+          ? computeRoomSnapDelta(room.nodeIds, floor.nodes, baseDx, baseDz)
+          : { dx: baseDx, dz: baseDz, snapped: false };
         dragEntityRef.current.moved = true;
-        dragEntityRef.current.lastX += dx;
-        dragEntityRef.current.lastZ += dz;
-        moveRoom(dragEntityRef.current.id, dx, dz, false);
+        dragEntityRef.current.lastX += snapRes.dx;
+        dragEntityRef.current.lastZ += snapRes.dz;
+        moveRoom(dragEntityRef.current.id, snapRes.dx, snapRes.dz, false);
       }
     }
   };
@@ -801,6 +1060,9 @@ export function FloorplanCanvas2D() {
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (panRef.current.active) {
       panRef.current.active = false;
+    }
+    if (smartGuides.length > 0) {
+      setSmartGuides([]);
     }
     if (dragEntityRef.current) {
       if (dragEntityRef.current.moved) {
@@ -822,6 +1084,22 @@ export function FloorplanCanvas2D() {
     }));
   };
 
+  const handleApplyBlueprintCalibration = () => {
+    if (calibPoints.length < 2 || !project.blueprint) return;
+    const measuredDist = distance2D(calibPoints[0], calibPoints[1]);
+    const realDist = parseFloat(calibRealMeters.replace(",", "."));
+    if (measuredDist < 0.05 || Number.isNaN(realDist) || realDist <= 0.1) return;
+    const ratio = realDist / measuredDist;
+    updateBlueprintOverlay({
+      scaleWidthM: Number((project.blueprint.scaleWidthM * ratio).toFixed(2)),
+    });
+    setCalibPoints([]);
+    setBlueprintCalibrationMode(false);
+    setStatusMessage(
+      `Planta Guia calibrada! Fator ajustado para ${realDist.toFixed(2)} m.`
+    );
+  };
+
   return (
     <div
       ref={containerRef}
@@ -836,14 +1114,60 @@ export function FloorplanCanvas2D() {
         onWheel={handleWheel}
         onContextMenu={(e) => e.preventDefault()}
         className={`h-full w-full touch-none ${
+          blueprintCalibrationMode ||
           activeTool === "wall" ||
           activeTool === "door" ||
           activeTool === "window" ||
+          activeTool === "stair" ||
           activeTool === "furniture"
             ? "cursor-crosshair"
             : "cursor-default"
         }`}
       />
+
+      {/* Barra Flutuante de Calibração da Planta Baixa Guia */}
+      {blueprintCalibrationMode && (
+        <div className="absolute top-12 left-3 z-20 flex flex-wrap items-center gap-2 rounded-[8px] border border-[#FF7518] bg-[#16191F]/95 px-3 py-2 text-xs text-[#DDE1E6] shadow-2xl">
+          {calibPoints.length < 2 ? (
+            <span>
+              Calibrando escala: clique em{" "}
+              <strong>{calibPoints.length === 0 ? "2 pontos" : "mais 1 ponto"}</strong>{" "}
+              de uma parede conhecida na planta.
+            </span>
+          ) : (
+            <>
+              <span>Medida real (m):</span>
+              <input
+                id="blueprint-calib-meters"
+                type="number"
+                step={0.1}
+                min={0.2}
+                value={calibRealMeters}
+                onChange={(e) => setCalibRealMeters(e.target.value)}
+                className="h-7 w-20 rounded border border-[#343B47] bg-[#DDE1E6] px-2 font-mono text-xs text-[#20242B]"
+              />
+              <button
+                id="blueprint-calib-apply"
+                type="button"
+                onClick={handleApplyBlueprintCalibration}
+                className="rounded bg-[#FF7518] px-2.5 py-1 text-[11px] font-semibold text-[#16191F] cursor-pointer"
+              >
+                Aplicar Escala
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setCalibPoints([]);
+              setBlueprintCalibrationMode(false);
+            }}
+            className="rounded border border-[#343B47] px-2 py-1 text-[11px] text-[#9EA6B3] hover:text-[#DDE1E6] cursor-pointer"
+          >
+            Cancelar
+          </button>
+        </div>
+      )}
 
       {/* Rótulo Superior Esquerdo */}
       <div className="pointer-events-none absolute top-3 left-3 flex items-center gap-2 rounded-[6px] border border-[#343B47] bg-[#20242B]/90 px-3 py-1.5 backdrop-blur-sm">

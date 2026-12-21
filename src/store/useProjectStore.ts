@@ -2,10 +2,12 @@
 
 import { create } from "zustand";
 import type {
+  BlueprintOverlay,
   CameraMode,
   CustomCabinetSpec,
   EditorTool,
   Floor,
+  OpeningStyle,
   OpeningType,
   Pillar,
   PillarShape,
@@ -14,7 +16,10 @@ import type {
   ReferenceCapture,
   RoofConfig,
   RoomOverride,
+  SavedCamera,
   SelectedEntity,
+  Staircase,
+  StairType,
   Vec2,
   ViewMode,
   Wall,
@@ -23,6 +28,7 @@ import type {
 } from "@/core/geometry/types";
 import {
   clampOpeningToWall,
+  computeSupportElevation,
   detectRooms,
   distance2D,
   pointInPolygon,
@@ -108,6 +114,10 @@ export interface StudioState {
   enableOrthoSnap: boolean;
   showDimensions: boolean;
   cutawayWalls: boolean;
+  paintBucketMaterialId: string | null;
+  presentationMode: boolean;
+  blueprintCalibrationMode: boolean;
+  pendingCameraFlyTo: SavedCamera | null;
   statusMessage: string | null;
   renders: CapturedRender[];
 
@@ -117,11 +127,14 @@ export interface StudioState {
   setCameraMode: (mode: CameraMode) => void;
   setSelected: (entity: SelectedEntity) => void;
   setPlacingCatalogId: (catalogId: string) => void;
+  setPaintBucketMaterialId: (materialId: string | null) => void;
   setGridStep: (step: number) => void;
   toggleGridSnap: () => void;
   toggleOrthoSnap: () => void;
   toggleDimensions: () => void;
   toggleCutawayWalls: () => void;
+  togglePresentationMode: () => void;
+  setBlueprintCalibrationMode: (active: boolean) => void;
   setStatusMessage: (msg: string | null) => void;
   addCapturedRender: (render: CapturedRender) => void;
 
@@ -138,15 +151,25 @@ export interface StudioState {
   duplicateSavedProject: (projectId: string) => void;
   deleteSavedProject: (projectId: string) => void;
 
-  // Pavimentos, Telhado, Estilos e Iluminação
+  // Pavimentos, Telhado, Estilos, Iluminação e Câmeras
   addFloor: () => void;
   setActiveFloor: (floorId: string) => void;
   setFloorMaterial: (materialId: string) => void;
   setSunHour: (hour: number) => void;
   toggleInteriorLights: () => void;
+  toggleLightTempK: () => void;
   toggleShowCeiling: () => void;
   updateRoof: (patch: Partial<RoofConfig>) => void;
   applyDecorationStyle: (styleId: DecorationStylePreset["id"]) => void;
+  paintWall: (wallId: string, materialId: string) => void;
+  paintRoomFloor: (roomId: string, materialId: string) => void;
+  saveCameraAngle: (name: string, position: [number, number, number], target: [number, number, number]) => void;
+  deleteSavedCamera: (cameraId: string) => void;
+  setPendingCameraFlyTo: (cam: SavedCamera | null) => void;
+
+  // Planta Baixa Guia (Blueprint Tracing)
+  setBlueprintOverlay: (bp: BlueprintOverlay | null) => void;
+  updateBlueprintOverlay: (patch: Partial<BlueprintOverlay>) => void;
 
   // Cômodos (Adicionar bloco pronto, Renomear, Piso Individual e Mover Cômodo Inteiro)
   addRoomBlock: (params: {
@@ -174,29 +197,36 @@ export interface StudioState {
   moveNode: (nodeId: string, pos: Vec2, recordHistory?: boolean) => void;
   deleteSelected: () => void;
 
-  // Pilares estruturais
+  // Pilares estruturais e Escadas 3D
   addPillarAt: (pos: Vec2, shape?: PillarShape) => void;
   updatePillar: (
     pillarId: string,
     patch: Partial<Pick<Pillar, "width" | "depth" | "height" | "shape" | "materialId">>
   ) => void;
-
-  // Portas e Janelas vinculadas a paredes
-  addOpeningOnWall: (wallId: string, offset: number, type: OpeningType) => void;
-  updateOpening: (
-    openingId: string,
-    patch: Partial<Pick<WallOpening, "offset" | "width" | "height" | "sillHeight" | "swing">>
+  addStairAt: (pos: Vec2, type?: StairType) => void;
+  moveStair: (stairId: string, pos: Vec2, recordHistory?: boolean) => void;
+  updateStair: (
+    stairId: string,
+    patch: Partial<Pick<Staircase, "type" | "width" | "length" | "height" | "steps" | "rotationY" | "materialId">>
   ) => void;
 
-  // Mobília e Objetos 3D (incluindo Planejados Paramétricos)
+  // Portas e Janelas vinculadas a paredes
+  addOpeningOnWall: (wallId: string, offset: number, type: OpeningType, openingStyle?: OpeningStyle) => void;
+  updateOpening: (
+    openingId: string,
+    patch: Partial<Pick<WallOpening, "offset" | "width" | "height" | "sillHeight" | "swing" | "openingStyle">>
+  ) => void;
+
+  // Mobília e Objetos 3D (incluindo Planejados Paramétricos, Empilhamento Y e .GLB)
   addFurnitureAt: (catalogId: string, pos: Vec2) => void;
+  addCustomGlbFurniture: (name: string, glbUrl: string, width?: number, depth?: number, height?: number) => void;
   moveFurniture: (id: string, pos: Vec2, recordHistory?: boolean) => void;
   updateFurniture: (
     id: string,
     patch: Partial<
       Pick<
         PlacedFurniture,
-        "rotationY" | "width" | "depth" | "height" | "colorOverride" | "cabinetSpec"
+        "y" | "rotationY" | "width" | "depth" | "height" | "colorOverride" | "cabinetSpec"
       >
     >
   ) => void;
@@ -261,20 +291,49 @@ export const useProjectStore = create<StudioState>((set, get) => {
     enableOrthoSnap: true,
     showDimensions: true,
     cutawayWalls: false,
+    paintBucketMaterialId: null,
+    presentationMode: false,
+    blueprintCalibrationMode: false,
+    pendingCameraFlyTo: null,
     statusMessage: null,
     renders: [],
 
-    setActiveTool: (tool) => set({ activeTool: tool, statusMessage: null }),
+    setActiveTool: (tool) =>
+      set({
+        activeTool: tool,
+        paintBucketMaterialId: tool === "paint" ? get().paintBucketMaterialId : null,
+        statusMessage: null,
+      }),
     setViewMode: (mode) => set({ viewMode: mode }),
     setCameraMode: (mode) => set({ cameraMode: mode }),
     setSelected: (entity) => set({ selected: entity }),
     setPlacingCatalogId: (catalogId) =>
       set({ placingCatalogId: catalogId, activeTool: "furniture" }),
+    setPaintBucketMaterialId: (materialId) =>
+      set({
+        paintBucketMaterialId: materialId,
+        activeTool: materialId ? "paint" : "select",
+        statusMessage: materialId
+          ? "Balde 3D ativo: clique em qualquer parede ou piso no 3D para aplicar."
+          : null,
+      }),
     setGridStep: (step) => set({ gridStep: step }),
     toggleGridSnap: () => set((s) => ({ enableGridSnap: !s.enableGridSnap })),
     toggleOrthoSnap: () => set((s) => ({ enableOrthoSnap: !s.enableOrthoSnap })),
     toggleDimensions: () => set((s) => ({ showDimensions: !s.showDimensions })),
     toggleCutawayWalls: () => set((s) => ({ cutawayWalls: !s.cutawayWalls })),
+    togglePresentationMode: () =>
+      set((s) => ({
+        presentationMode: !s.presentationMode,
+        viewMode: !s.presentationMode ? "3d" : s.viewMode,
+      })),
+    setBlueprintCalibrationMode: (active) =>
+      set({
+        blueprintCalibrationMode: active,
+        statusMessage: active
+          ? "Clique em 2 pontos da planta guia com medida conhecida para calibrar a escala."
+          : null,
+      }),
     setStatusMessage: (msg) => set({ statusMessage: msg }),
     addCapturedRender: (render) =>
       set((s) => ({ renders: [render, ...s.renders].slice(0, 12) })),
@@ -500,10 +559,84 @@ export const useProjectStore = create<StudioState>((set, get) => {
         },
       })),
 
+    toggleLightTempK: () =>
+      set((s) => ({
+        project: {
+          ...s.project,
+          lightTempK: s.project.lightTempK === 4000 ? 2700 : 4000,
+        },
+      })),
+
     toggleShowCeiling: () =>
       set((s) => ({
         project: { ...s.project, showCeiling: !s.project.showCeiling },
       })),
+
+    paintWall: (wallId, materialId) => {
+      pushAndUpdate((p) =>
+        updateActiveFloor(p, (f) => ({
+          ...f,
+          walls: f.walls.map((w) =>
+            w.id === wallId ? { ...w, materialId } : w
+          ),
+        }))
+      );
+      set({ statusMessage: "Material aplicado à parede no 3D." });
+    },
+
+    paintRoomFloor: (roomId, materialId) => {
+      pushAndUpdate((p) =>
+        updateActiveFloor(p, (f) => ({
+          ...f,
+          roomOverrides: {
+            ...(f.roomOverrides ?? {}),
+            [roomId]: {
+              ...(f.roomOverrides?.[roomId] ?? {}),
+              floorMaterialId: materialId,
+            },
+          },
+        }))
+      );
+      set({ statusMessage: "Piso PBR aplicado ao cômodo no 3D." });
+    },
+
+    saveCameraAngle: (name, position, target) => {
+      const cam: SavedCamera = {
+        id: uid("cam"),
+        name: name.trim() || `Ângulo ${(get().project.savedCameras?.length ?? 0) + 1}`,
+        position,
+        target,
+      };
+      pushAndUpdate((p) => ({
+        ...p,
+        savedCameras: [...(p.savedCameras ?? []), cam],
+      }));
+      set({ statusMessage: `Câmera "${cam.name}" salva!` });
+    },
+
+    deleteSavedCamera: (cameraId) =>
+      pushAndUpdate((p) => ({
+        ...p,
+        savedCameras: (p.savedCameras ?? []).filter((c) => c.id !== cameraId),
+      })),
+
+    setPendingCameraFlyTo: (cam) => set({ pendingCameraFlyTo: cam }),
+
+    setBlueprintOverlay: (bp) =>
+      pushAndUpdate((p) => ({
+        ...p,
+        blueprint: bp,
+      })),
+
+    updateBlueprintOverlay: (patch) =>
+      pushAndUpdate((p) =>
+        p.blueprint
+          ? {
+              ...p,
+              blueprint: { ...p.blueprint, ...patch },
+            }
+          : p
+      ),
 
     updateRoof: (patch) =>
       pushAndUpdate((p) => {
@@ -837,7 +970,60 @@ export const useProjectStore = create<StudioState>((set, get) => {
         }))
       ),
 
-    addOpeningOnWall: (wallId, offset, type) => {
+    addStairAt: (pos, type = "straight") => {
+      const id = uid("stair");
+      pushAndUpdate((p) =>
+        updateActiveFloor(p, (floor) => {
+          const stair: Staircase = {
+            id,
+            type,
+            x: roundMeters(pos.x),
+            z: roundMeters(pos.z),
+            rotationY: 0,
+            width: 1.0,
+            length: type === "straight" ? 3.2 : 2.4,
+            height: floor.ceilingHeight,
+            steps: 15,
+            materialId: "madeira-carvalho",
+          };
+          return {
+            ...floor,
+            stairs: [...(floor.stairs ?? []), stair],
+          };
+        })
+      );
+      set({
+        selected: { kind: "stair", id },
+        activeTool: "select",
+        statusMessage: "Escada 3D paramétrica inserida! Ajuste tipo e degraus em Propriedades.",
+      });
+    },
+
+    moveStair: (stairId, pos, recordHistory = false) => {
+      const apply = (p: ProjectDocument) =>
+        updateActiveFloor(p, (floor) => ({
+          ...floor,
+          stairs: (floor.stairs ?? []).map((st) =>
+            st.id === stairId
+              ? { ...st, x: roundMeters(pos.x), z: roundMeters(pos.z) }
+              : st
+          ),
+        }));
+      if (recordHistory) pushAndUpdate(apply);
+      else set((s) => ({ project: apply(s.project) }));
+    },
+
+    updateStair: (stairId, patch) =>
+      pushAndUpdate((p) =>
+        updateActiveFloor(p, (floor) => ({
+          ...floor,
+          stairs: (floor.stairs ?? []).map((st) =>
+            st.id === stairId ? { ...st, ...patch } : st
+          ),
+        }))
+      ),
+
+    addOpeningOnWall: (wallId, offset, type, openingStyle = "standard") => {
       const state = get();
       const floor = state.project.floors.find(
         (f) => f.id === state.project.activeFloorId
@@ -850,8 +1036,14 @@ export const useProjectStore = create<StudioState>((set, get) => {
           ? {
               wallId,
               type: "door",
+              openingStyle,
               offset,
-              width: 0.9,
+              width:
+                openingStyle === "sliding_glass"
+                  ? 1.8
+                  : openingStyle === "double_door"
+                  ? 1.6
+                  : 0.9,
               height: 2.1,
               sillHeight: 0,
               swing: "right",
@@ -859,10 +1051,11 @@ export const useProjectStore = create<StudioState>((set, get) => {
           : {
               wallId,
               type: "window",
+              openingStyle,
               offset,
-              width: 1.5,
-              height: 1.2,
-              sillHeight: 1.0,
+              width: openingStyle === "floor_to_ceiling" ? 2.0 : 1.5,
+              height: openingStyle === "floor_to_ceiling" ? 2.3 : 1.2,
+              sillHeight: openingStyle === "floor_to_ceiling" ? 0.1 : 1.0,
             };
 
       const validation = clampOpeningToWall(draft, wall, floor.nodes, floor.openings);
@@ -922,21 +1115,62 @@ export const useProjectStore = create<StudioState>((set, get) => {
       if (!item) return;
 
       const id = uid("furn");
+      let stackedOn: string | undefined;
+
+      pushAndUpdate((p) =>
+        updateActiveFloor(p, (floor) => {
+          const support = computeSupportElevation(
+            pos,
+            item.width,
+            item.depth,
+            item.id,
+            floor.furniture
+          );
+          stackedOn = support.supporterName;
+          const placed: PlacedFurniture = {
+            id,
+            catalogId: item.id,
+            name: item.name,
+            x: roundMeters(pos.x),
+            z: roundMeters(pos.z),
+            y: support.y,
+            rotationY: 0,
+            width: item.width,
+            depth: item.depth,
+            height: item.height,
+            cabinetSpec:
+              item.id === "armario-planejado" ? { ...DEFAULT_CABINET_SPEC } : undefined,
+          };
+          return {
+            ...floor,
+            furniture: [...floor.furniture, placed],
+          };
+        })
+      );
+      set({
+        selected: { kind: "furniture", id },
+        activeTool: "select",
+        statusMessage: stackedOn
+          ? `${item.name} apoiado automaticamente sobre ${stackedOn}.`
+          : `${item.name} inserido no projeto 2D e 3D.`,
+      });
+    },
+
+    addCustomGlbFurniture: (name, glbUrl, width = 1.0, depth = 1.0, height = 1.0) => {
+      const id = uid("glb");
       const placed: PlacedFurniture = {
         id,
-        catalogId: item.id,
-        name: item.name,
-        x: roundMeters(pos.x),
-        z: roundMeters(pos.z),
+        catalogId: "custom-glb",
+        name: name.trim() || "Modelo 3D (.GLB)",
+        x: 0,
+        z: 0,
         y: 0,
         rotationY: 0,
-        width: item.width,
-        depth: item.depth,
-        height: item.height,
-        cabinetSpec:
-          item.id === "armario-planejado" ? { ...DEFAULT_CABINET_SPEC } : undefined,
+        width,
+        depth,
+        height,
+        customGlbUrl: glbUrl,
       };
-
       pushAndUpdate((p) =>
         updateActiveFloor(p, (floor) => ({
           ...floor,
@@ -946,7 +1180,7 @@ export const useProjectStore = create<StudioState>((set, get) => {
       set({
         selected: { kind: "furniture", id },
         activeTool: "select",
-        statusMessage: `${item.name} inserido no projeto 2D e 3D.`,
+        statusMessage: `Modelo .GLB "${placed.name}" carregado no projeto 3D.`,
       });
     },
 
@@ -954,11 +1188,23 @@ export const useProjectStore = create<StudioState>((set, get) => {
       const apply = (p: ProjectDocument) =>
         updateActiveFloor(p, (floor) => ({
           ...floor,
-          furniture: floor.furniture.map((f) =>
-            f.id === id
-              ? { ...f, x: roundMeters(pos.x), z: roundMeters(pos.z) }
-              : f
-          ),
+          furniture: floor.furniture.map((f) => {
+            if (f.id !== id) return f;
+            const support = computeSupportElevation(
+              pos,
+              f.width,
+              f.depth,
+              f.catalogId,
+              floor.furniture,
+              f.id
+            );
+            return {
+              ...f,
+              x: roundMeters(pos.x),
+              z: roundMeters(pos.z),
+              y: support.y,
+            };
+          }),
         }));
 
       if (recordHistory) pushAndUpdate(apply);
@@ -1034,6 +1280,12 @@ export const useProjectStore = create<StudioState>((set, get) => {
             return {
               ...floor,
               pillars: (floor.pillars ?? []).filter((pil) => pil.id !== sel.id),
+            };
+          }
+          if (sel.kind === "stair") {
+            return {
+              ...floor,
+              stairs: (floor.stairs ?? []).filter((st) => st.id !== sel.id),
             };
           }
           if (sel.kind === "furniture") {

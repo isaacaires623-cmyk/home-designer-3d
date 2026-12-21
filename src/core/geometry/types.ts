@@ -22,10 +22,18 @@ export interface Wall {
 
 export type OpeningType = "door" | "window";
 
+export type OpeningStyle =
+  | "standard"
+  | "sliding_glass"
+  | "double_door"
+  | "floor_to_ceiling"
+  | "archway";
+
 export interface WallOpening {
   id: string;
   wallId: string;
   type: OpeningType;
+  openingStyle?: OpeningStyle;
   /** Distância em metros a partir do nó inicial até o centro da abertura */
   offset: number;
   /** Largura real em metros */
@@ -36,6 +44,21 @@ export interface WallOpening {
   sillHeight: number;
   /** Lado de abertura da folha */
   swing?: "left" | "right";
+}
+
+export type StairType = "straight" | "l_shape" | "u_shape";
+
+export interface Staircase {
+  id: string;
+  type: StairType;
+  x: number;
+  z: number;
+  rotationY: number;
+  width: number;
+  length: number;
+  height: number;
+  steps: number;
+  materialId?: string;
 }
 
 export type PillarShape = "square" | "round";
@@ -75,6 +98,8 @@ export interface PlacedFurniture {
   height: number;
   colorOverride?: string;
   cabinetSpec?: CustomCabinetSpec;
+  /** URL (blob ou pública) de malha .GLB real importada */
+  customGlbUrl?: string;
 }
 
 export type RoofStyle = "platibanda" | "duas_aguas" | "quatro_aguas";
@@ -107,6 +132,24 @@ export interface RoomOverride {
   floorMaterialId?: string;
 }
 
+export interface BlueprintOverlay {
+  dataUrl: string;
+  name: string;
+  opacity: number;
+  scaleWidthM: number;
+  aspectRatio: number;
+  offsetX: number;
+  offsetZ: number;
+  visible: boolean;
+}
+
+export interface SavedCamera {
+  id: string;
+  name: string;
+  position: [number, number, number];
+  target: [number, number, number];
+}
+
 export interface Floor {
   id: string;
   name: string;
@@ -118,6 +161,7 @@ export interface Floor {
   walls: Wall[];
   openings: WallOpening[];
   pillars?: Pillar[];
+  stairs?: Staircase[];
   furniture: PlacedFurniture[];
   roomOverrides?: Record<string, RoomOverride>;
 }
@@ -158,9 +202,12 @@ export interface ProjectDocument {
   /** Hora solar entre 6 (amanhecer) e 22 (noite) */
   sunHour: number;
   interiorLightsOn: boolean;
+  lightTempK?: 2700 | 4000;
   showCeiling: boolean;
   roof?: RoofConfig;
   referenceCaptures?: ReferenceCapture[];
+  blueprint?: BlueprintOverlay | null;
+  savedCameras?: SavedCamera[];
 }
 
 export type EditorTool =
@@ -169,6 +216,8 @@ export type EditorTool =
   | "door"
   | "window"
   | "pillar"
+  | "stair"
+  | "paint"
   | "furniture";
 export type ViewMode = "split" | "2d" | "3d";
 export type CameraMode = "orbit" | "top" | "walk";
@@ -177,6 +226,7 @@ export type SelectedEntity =
   | { kind: "wall"; id: string }
   | { kind: "opening"; id: string }
   | { kind: "pillar"; id: string }
+  | { kind: "stair"; id: string }
   | { kind: "furniture"; id: string }
   | { kind: "room"; id: string }
   | { kind: "node"; id: string }

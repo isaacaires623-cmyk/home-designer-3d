@@ -223,64 +223,119 @@ export function WallMesh3D({
                     <meshStandardMaterial color="#C8C2B8" roughness={0.35} />
                   </mesh>
 
-                  {/* Folha de porta em madeira nobre com frisos arquitetônicos e maçaneta inox */}
-                  <group
-                    position={[-op.width / 2 + frameBar, 0.015, 0]}
-                    rotation={[0, -0.38, 0]}
-                  >
-                    <mesh
-                      position={[innerW / 2, (op.height - frameBar) / 2, 0]}
-                      castShadow
-                      receiveShadow
-                    >
-                      <boxGeometry
-                        args={[innerW, op.height - frameBar - 0.015, 0.044]}
-                      />
-                      <meshStandardMaterial
-                        color={isOpSelected ? "#FF8C3D" : "#7B573A"}
-                        roughness={0.52}
-                      />
+                  {op.openingStyle === "archway" ? (
+                    /* Vão / Passagem livre sem folha */
+                    <mesh position={[0, op.height - frameBar - 0.03, 0]}>
+                      <boxGeometry args={[innerW, 0.04, frameDepth]} />
+                      <meshStandardMaterial color={frameColor} roughness={0.45} />
                     </mesh>
-                    {/* Frisos horizontais decorativos */}
-                    {[0.55, 1.05, 1.55].map((fy) => (
-                      <mesh key={fy} position={[innerW / 2, fy, 0.024]}>
-                        <boxGeometry args={[innerW - 0.08, 0.012, 0.004]} />
-                        <meshStandardMaterial color="#593D27" roughness={0.6} />
+                  ) : op.openingStyle === "sliding_glass" ? (
+                    /* Porta de correr em vidro temperado (2 folhas com trilho alumínio) */
+                    <group position={[0, 0.02, 0]}>
+                      <mesh position={[-innerW * 0.24, (op.height - frameBar) / 2, 0.018]}>
+                        <boxGeometry args={[innerW * 0.52, op.height - frameBar - 0.02, 0.018]} />
+                        <meshPhysicalMaterial
+                          color="#B6D9EE"
+                          roughness={0.05}
+                          metalness={0.12}
+                          reflectivity={0.95}
+                          transparent
+                          opacity={0.36}
+                        />
                       </mesh>
-                    ))}
-                    {/* Maçaneta inox frente e verso */}
-                    <mesh position={[innerW - 0.11, 1.0, 0.048]}>
-                      <boxGeometry args={[0.13, 0.022, 0.036]} />
-                      <meshStandardMaterial
-                        color="#E2E6EC"
-                        metalness={0.9}
-                        roughness={0.16}
-                      />
-                    </mesh>
-                    <mesh position={[innerW - 0.11, 1.0, -0.048]}>
-                      <boxGeometry args={[0.13, 0.022, 0.036]} />
-                      <meshStandardMaterial
-                        color="#E2E6EC"
-                        metalness={0.9}
-                        roughness={0.16}
-                      />
-                    </mesh>
-                  </group>
+                      <mesh position={[innerW * 0.2, (op.height - frameBar) / 2, -0.018]}>
+                        <boxGeometry args={[innerW * 0.52, op.height - frameBar - 0.02, 0.018]} />
+                        <meshPhysicalMaterial
+                          color="#B6D9EE"
+                          roughness={0.05}
+                          metalness={0.12}
+                          reflectivity={0.95}
+                          transparent
+                          opacity={0.36}
+                        />
+                      </mesh>
+                      {/* Perfil central */}
+                      <mesh position={[0, (op.height - frameBar) / 2, 0]} castShadow>
+                        <boxGeometry args={[0.04, op.height - frameBar, 0.06]} />
+                        <meshStandardMaterial color={frameColor} metalness={0.5} roughness={0.3} />
+                      </mesh>
+                    </group>
+                  ) : op.openingStyle === "double_door" ? (
+                    /* Porta dupla em madeira nobre */
+                    <group position={[0, 0.015, 0]}>
+                      <group position={[-op.width / 2 + frameBar, 0, 0]} rotation={[0, -0.26, 0]}>
+                        <mesh position={[innerW / 4, (op.height - frameBar) / 2, 0]} castShadow>
+                          <boxGeometry args={[innerW / 2 - 0.008, op.height - frameBar - 0.015, 0.044]} />
+                          <meshStandardMaterial color={isOpSelected ? "#FF8C3D" : "#7B573A"} roughness={0.52} />
+                        </mesh>
+                        <mesh position={[innerW / 2 - 0.08, 1.0, 0.042]}>
+                          <boxGeometry args={[0.03, 0.24, 0.035]} />
+                          <meshStandardMaterial color="#E2E6EC" metalness={0.9} roughness={0.16} />
+                        </mesh>
+                      </group>
+                      <group position={[op.width / 2 - frameBar, 0, 0]} rotation={[0, 0.26, 0]}>
+                        <mesh position={[-innerW / 4, (op.height - frameBar) / 2, 0]} castShadow>
+                          <boxGeometry args={[innerW / 2 - 0.008, op.height - frameBar - 0.015, 0.044]} />
+                          <meshStandardMaterial color={isOpSelected ? "#FF8C3D" : "#7B573A"} roughness={0.52} />
+                        </mesh>
+                        <mesh position={[-innerW / 2 + 0.08, 1.0, 0.042]}>
+                          <boxGeometry args={[0.03, 0.24, 0.035]} />
+                          <meshStandardMaterial color="#E2E6EC" metalness={0.9} roughness={0.16} />
+                        </mesh>
+                      </group>
+                    </group>
+                  ) : (
+                    /* Folha de porta padrão em madeira nobre com frisos e maçaneta inox */
+                    <group
+                      position={[-op.width / 2 + frameBar, 0.015, 0]}
+                      rotation={[0, -0.38, 0]}
+                    >
+                      <mesh
+                        position={[innerW / 2, (op.height - frameBar) / 2, 0]}
+                        castShadow
+                        receiveShadow
+                      >
+                        <boxGeometry
+                          args={[innerW, op.height - frameBar - 0.015, 0.044]}
+                        />
+                        <meshStandardMaterial
+                          color={isOpSelected ? "#FF8C3D" : "#7B573A"}
+                          roughness={0.52}
+                        />
+                      </mesh>
+                      {[0.55, 1.05, 1.55].map((fy) => (
+                        <mesh key={fy} position={[innerW / 2, fy, 0.024]}>
+                          <boxGeometry args={[innerW - 0.08, 0.012, 0.004]} />
+                          <meshStandardMaterial color="#593D27" roughness={0.6} />
+                        </mesh>
+                      ))}
+                      <mesh position={[innerW - 0.11, 1.0, 0.048]}>
+                        <boxGeometry args={[0.13, 0.022, 0.036]} />
+                        <meshStandardMaterial color="#E2E6EC" metalness={0.9} roughness={0.16} />
+                      </mesh>
+                      <mesh position={[innerW - 0.11, 1.0, -0.048]}>
+                        <boxGeometry args={[0.13, 0.022, 0.036]} />
+                        <meshStandardMaterial color="#E2E6EC" metalness={0.9} roughness={0.16} />
+                      </mesh>
+                    </group>
+                  )}
                 </group>
               ) : (
                 <group>
-                  {/* Peitoril em pedra natural saliente */}
-                  <mesh position={[0, 0.02, 0]} castShadow receiveShadow>
-                    <boxGeometry
-                      args={[op.width + 0.08, 0.045, frameDepth + 0.06]}
-                    />
-                    <meshStandardMaterial
-                      color="#D4CEC4"
-                      roughness={0.32}
-                      metalness={0.05}
-                    />
-                  </mesh>
-                  {/* Montante central (divisão de folhas de correr) */}
+                  {/* Peitoril em pedra natural saliente (omitido em pele de vidro piso-teto) */}
+                  {op.openingStyle !== "floor_to_ceiling" && (
+                    <mesh position={[0, 0.02, 0]} castShadow receiveShadow>
+                      <boxGeometry
+                        args={[op.width + 0.08, 0.045, frameDepth + 0.06]}
+                      />
+                      <meshStandardMaterial
+                        color="#D4CEC4"
+                        roughness={0.32}
+                        metalness={0.05}
+                      />
+                    </mesh>
+                  )}
+                  {/* Montante central (ou duplo em pele de vidro larga) */}
                   <mesh position={[0, op.height / 2, 0]} castShadow>
                     <boxGeometry args={[0.035, innerH, 0.04]} />
                     <meshStandardMaterial
@@ -289,6 +344,18 @@ export function WallMesh3D({
                       metalness={0.5}
                     />
                   </mesh>
+                  {op.openingStyle === "floor_to_ceiling" && op.width >= 1.8 && (
+                    <>
+                      <mesh position={[-op.width / 4, op.height / 2, 0]} castShadow>
+                        <boxGeometry args={[0.028, innerH, 0.04]} />
+                        <meshStandardMaterial color={frameColor} roughness={0.35} metalness={0.5} />
+                      </mesh>
+                      <mesh position={[op.width / 4, op.height / 2, 0]} castShadow>
+                        <boxGeometry args={[0.028, innerH, 0.04]} />
+                        <meshStandardMaterial color={frameColor} roughness={0.35} metalness={0.5} />
+                      </mesh>
+                    </>
+                  )}
                   {/* Vidro físico reflexivo */}
                   <mesh position={[0, op.height / 2, 0]}>
                     <boxGeometry args={[innerW, innerH, 0.016]} />
