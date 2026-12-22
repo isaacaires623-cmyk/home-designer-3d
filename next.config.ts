@@ -1,13 +1,14 @@
 import type { NextConfig } from "next";
 
 const isGitHubPages = process.env.GITHUB_PAGES === "true";
+const isCapacitor = process.env.CAPACITOR_BUILD === "true";
 const basePath = isGitHubPages ? "/home-designer-3d" : "";
 
 const nextConfig: NextConfig = {
-  ...(isGitHubPages
+  ...(isGitHubPages || isCapacitor
     ? {
         output: "export",
-        basePath,
+        ...(basePath ? { basePath } : {}),
         trailingSlash: true,
       }
     : {}),
